@@ -11,6 +11,7 @@
 - [[judgment/no-legal-compliance-judgments]] — 법무·컴플라이언스는 개발자의 판단 영역이 아니다. (judgment · -)
 - [[judgment/no-unrequested-extras-and-field-repurposing]] — 작업은 요청받은 범위까지만 한다. (judgment · -)
 - [[judgment/ops-side-items-are-not-fe-concern]] — 안내 문서 등록, 채널·분류 설정, 콘텐츠 업로드, 문구 확정처럼 운영 사이드에서 등록·수정하는 것은 FE 관심사가 아니다. (judgment · -)
+- [[judgment/qa-expected-behavior-is-the-fix]] — QA 항목을 고치거나 수정 방향을 보고할 때는 항목에 적힌 기대 동작을 그대로 수정 방향으로 쓴다. (judgment · -)
 - [[judgment/read-the-spec-rules-before-implementing]] — 분기 규칙이 기획·프로토타입 문서에 적혀 있으면 추론으로 동작을 정하지 않고 그 문서를 읽어 그대로 구현한다. (judgment · -)
 - [[judgment/reread-task-thread-fully]] — 업무 스레드를 근거로 일할 때는 새 요청이나 수정이 올 때마다 스레드의 모든 답글을 다시 읽는다. (judgment · -)
 - [[judgment/stay-in-target-app-scope]] — 질문 대상 앱의 환경·설정은 증거(빌드 설정, 번들, 레포)로 확정된 것만 말한다. (judgment · -)
@@ -85,6 +86,8 @@
 - [[judgment/lint-typecheck-before-commit]] — 커밋 직전에 항상 lint와 타입 체크를 실행하고 정상 통과 출력을 확인한 뒤 커밋한다. (judgment · -)
 - [[judgment/pr-split-only-when-unrelated]] — 같은 대상 브랜치로 가는 이어진 변경은 PR 하나에 커밋으로 나눈다. (judgment · -)
 - [[judgment/remove-scratch-artifacts-before-commit]] — 작업 중 만든 스크린샷, 콘솔 로그 폴더, 메모 파일 같은 확인용 산출물은 커밋에 섞지 않고 커밋 전에 제거한다. (judgment · -)
+- [[judgment/scan-everything-before-publishing-publicly]] — 공개 저장소에는 조직·프로젝트를 특정하는 정보와 비밀값을 어디에도 넣지 않는다. (judgment · -)
+- [[judgment/ship-what-you-changed-in-the-same-turn]] — 무엇이든 고쳤으면 그 턴에 나가는 곳(원격 브랜치, PR)까지 올리거나, 올릴지 묻는다. (judgment · -)
 - [[judgment/split-side-effect-commands-and-check-state-after]] — 명령이 거절되거나 중단됐다는 표시가 뜨면 "실행 안 됨"이라고 말하기 전에 실제 상태부터 조회한다. (judgment · -)
 
 ## 보고·소통
