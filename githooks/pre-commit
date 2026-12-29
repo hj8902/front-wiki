@@ -1,0 +1,4 @@
+#!/bin/sh
+# Every commit of this repository is public: see scripts/leaks.py.
+here="$(python3 -I -c 'import os, sys; print(os.path.dirname(os.path.dirname(os.path.realpath(sys.argv[1]))))' "$0")" || exit 2
+exec python3 -I "$here/scripts/leaks.py"
