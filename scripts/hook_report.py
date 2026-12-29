@@ -19,9 +19,10 @@ rows since the last message that is not a tool result.
 - its last paragraph is a question, not a go-ahead, and the turn looked at nothing: sent back
 - the turn changed files or wrapped up work, the answer is a report (REPORT_CHARS or longer) and
   its first three lines are not 결론 / 상태 / 할 일: sent back
-- a paragraph or list item of a report gives its reason first and reaches its conclusion through a
-  connective ("…있습니다. 그래서 …"): sent back with those paragraphs named. Code, `>` quotes
-  (drafts for other people) and quoted words are left out
+- a report already going back for its first three lines also has the paragraphs named that give the
+  reason first and reach the conclusion through a connective ("…있습니다. 그래서 …"). Alone this
+  sends nothing back: the first answer stays on screen, so the user read the whole report twice
+  (2026-12-29). Code, `>` quotes (drafts for other people) and quoted words are left out
 - the turn began with another session's report and the answer does not say what was and was not
   checked (none of MARKS): sent back
 - the prompt quotes a sentence back and questions it (`<sentence> > <question>`) and the turn
@@ -197,16 +198,13 @@ def check_answer(text: str, seen: dict) -> Optional[str]:
             return R_QUOTED
         if _ABSENT.search(_SAID.sub("", _FENCE.sub("", text))):
             return R_ABSENT
-    headed = has_heads(text)
-    reasons = []
-    if (any(name in CHANGES for name in tools) and len(_FENCE.sub("", text)) >= REPORT_CHARS
-            and not headed):
-        reasons.append(R_HEADS)
-    # An answer is sent back once, so both faults go in the same note.
-    late = reason_first(text) if headed or reasons else []
-    if late:
-        reasons.append(R_ORDER + " / ".join(f"「{p[:60]}…」" for p in late[:5]))
-    return " ".join(reasons) or None
+    if (not any(name in CHANGES for name in tools) or len(_FENCE.sub("", text)) < REPORT_CHARS
+            or has_heads(text)):
+        return None
+    late = reason_first(text)
+    if not late:
+        return R_HEADS
+    return f"{R_HEADS} {R_ORDER}" + " / ".join(f"「{p[:60]}…」" for p in late[:5])
 
 
 def decide(event: dict) -> Optional[dict]:

@@ -128,25 +128,22 @@ class ReportHookTest(unittest.TestCase):
         self._write(user("표시는 어떻게 해?"), say('판정에 "아직 main에 없음" 표시를 둡니다.'))
         self.assertIsNone(self._stop())
 
-    def test_a_paragraph_that_reaches_its_conclusion_through_its_reason_is_sent_back(self):
-        heads = "**결론:** 바꿉니다.\n**상태:** 전입니다.\n**할 일:** 없습니다.\n\n"
+    def test_a_paragraph_that_reaches_its_conclusion_through_its_reason_is_found(self):
         for body in ("주소만 바꾸면 이력이 올라갑니다. 그 이력이 문제입니다. 그래서 이렇게 바꿉니다.",
                      "- 첫 칸입니다.\n- **제목:** 명령이 못 바꿉니다. 따라서 직접 고쳤습니다.",
                      "명령이 못 바꿉니다.\n그러니 직접 고쳤습니다.",
                      "이력이 있습니다(옛것). **그러므로** 새로 만듭니다."):
-            self._write(user("어떻게 해?"), tool("Read"), result(), say(heads + body))
-            self.assertIn("결론을 문단 맨 앞", (self._stop() or {}).get("reason", ""), body)
-            self.assertIsNone(self._stop(stop_hook_active=True))
+            self.assertEqual(len(hr.reason_first(body)), 1, body)
         for fine in ("새로 만듭니다. 옛 이력이 올라갈 수 있기 때문입니다.",
                      "그래서 새로 만듭니다.",
                      "> 서버 값을 셉니다. 그래서 화면도 3분이에요.",
                      "```\n없습니다. 그래서 만듭니다.\n```",
                      '문서에 "없습니다. 그래서 만듭니다."라고 적혀 있습니다.',
                      "첫 문단입니다.\n\n그래서 다음 문단입니다."):
-            self._write(user("어떻게 해?"), tool("Read"), result(), say(heads + fine))
-            self.assertIsNone(self._stop(), fine)
-        # an answer without the three lines is not a report
-        self._write(user("왜?"), tool("Read"), result(), say("값이 없습니다. 그래서 실패합니다."))
+            self.assertEqual(hr.reason_first(fine), [], fine)
+
+    def test_sentence_order_alone_does_not_send_a_report_back(self):
+        self._write(user("고쳐줘"), tool("Edit"), result(), say(REPORT + "\n\n값이 없습니다. 그래서 만듭니다."))
         self.assertIsNone(self._stop())
 
     def test_the_one_send_back_names_every_paragraph_and_both_faults(self):
