@@ -375,6 +375,31 @@ class RecallTest(Base):
         self.assertIsNone(hr.decide(dict(stop, stop_hook_active=True), self.store))
         self.assertFalse(os.path.exists(self.store))
 
+    def reason(self, report):
+        out = self.review(report)
+        return out["hookSpecificOutput"]["permissionDecisionReason"] if out else None
+
+    def test_measure_section_must_say_measured_or_not(self):
+        self.write("a.ts", "1\n")
+        self.assertIn("쟀는지가 없다", self.reason(OK + "\n## 실측 필요\n- 목록 500건일 때 스크롤 지연\n## 검증: lint 통과"))
+        self.assertFalse(os.path.exists(self.store))
+        self.assertIn("못 쟀다", self.reason(OK + "\n## 실측 필요\n- 스크롤 지연 — 못 쟀다: 로그인 필요\n"))
+        self.assertFalse(os.path.exists(self.store))
+        self.assertIsNone(self.reason(HOLD + "\n## 실측 필요\n- 스크롤 지연 — 못 쟀다: 로그인 필요\n"))
+        self.assertIsNone(self.reason(OK + "\n## 실측 필요\n- 스크롤 지연 — 쟀다: 500건 12ms\n## 검증: 통과"))
+        self.assertIsNone(self.reason(OK + "\n## 실측 필요\n없음\n## 돌지 않은 것\n- 없음"))
+        self.assertIsNone(self.reason(OK + "\n## 실측 필요: 없음\n"))
+        self.assertIsNone(self.reason(OK + "\n## 수정한 것\n| # | 위치 |\n|---|---|\n| 1 | a.ts:1 |"))
+
+    def test_unseen_screen_must_say_whether_login_was_asked(self):
+        self.write("a.ts", "1\n")
+        self.assertIn("로그인을 요청했는지", self.reason(OK + "\n## 화면 미확인\n- 결과 화면\n"))
+        self.assertIn("표시 없음", self.reason(OK + "\n## 화면 미확인\n- 결과 화면 — 표시 없음\n"))
+        self.assertFalse(os.path.exists(self.store))
+        self.assertIsNone(self.reason(HOLD + "\n## 화면 미확인\n- 결과 화면 — 표시 없음\n"))
+        self.assertIsNone(self.reason(OK + "\n## 화면 미확인\n- 결과 화면 — 로그인 요청함\n- 목록 — 요청 못 함: 사용자 없이 진행 중"))
+        self.assertIsNone(self.reason(OK + "\n## 화면 미확인\n- 없음\n"))
+
 
 class SwitchedOff(Base):
     def test_the_file_on_main_keeps_the_review_on(self):

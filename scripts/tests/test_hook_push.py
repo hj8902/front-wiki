@@ -76,6 +76,28 @@ class CheckTest(unittest.TestCase):
         self.assertIsNone(hp.check("git push", WT, runner(MERGED, url="/local/repo")))
         self.assertIsNone(hp.check("git status", WT, runner(MERGED)))
 
+    def test_open_pr_reports_unanswered_comments_and_failed_checks(self):
+        def run_with(comments, checks):
+            def run(argv, directory):
+                if argv[:2] == ["gh", "api"]:
+                    self.assertIn("repos/acme/acme_front/pulls/102/comments", argv)
+                    self.assertEqual(argv[argv.index("--hostname") + 1], "github.example.com")
+                    return comments
+                if argv[:3] == ["gh", "pr", "view"]:
+                    return None if checks is None else json.dumps({"statusCheckRollup": checks})
+                return runner(OPEN)(argv, directory)
+            return run
+
+        threads = "11\t\n12\t11\n13\t\n14\t\n15\t14\n"   # 13 has no reply
+        red = [{"conclusion": "FAILURE"}, {"conclusion": "SUCCESS"}, {"state": "ERROR"}, {"status": "IN_PROGRESS"}]
+        text = hp.check("git push", WT, run_with(threads, red))
+        self.assertIn("PR #102", text)
+        self.assertIn("답글 없는 리뷰 코멘트 1개, 실패한 검사 2개", text)
+        self.assertIn("실패한 검사 1개", hp.check("git push", WT, run_with("", red[:2])))
+        self.assertNotIn("실패한 검사 ", hp.check("git push", WT, run_with("21\t\n", [{"conclusion": "SUCCESS"}])))
+        self.assertIsNone(hp.check("git push", WT, run_with("11\t\n12\t11\n", [{"conclusion": "SUCCESS"}])))
+        self.assertIsNone(hp.check("git push", WT, run_with(None, None)))
+
     def test_closed_pr_warns(self):
         closed = [{"number": 7, "state": "CLOSED", "baseRefName": "main", "closedAt": "2026-12-01T00:00:00Z"}]
         self.assertIn("#7(→ main) CLOSED", hp.check("git push origin xyz-1", WT, runner(closed)))

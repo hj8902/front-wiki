@@ -111,6 +111,12 @@ R_AGAIN_HOLD = (" 마지막 리뷰가 \"푸시 보류\"로 끝난 파일이 있�
                 "(고치면 끝나는 항목은 고친 뒤). 답 없이 다시 돌려도 보류는 풀리지 않는다.")
 R_NO_VERDICT = ("리포트에 결론 줄이 없어 푸시 훅이 이 리뷰를 기록하지 못한다. 리포트 첫 줄을 \"결론: 푸시 가능 …\" 또는 "
                 "\"결론: 푸시 보류 …\"로 시작해 다시 낸다. 호출자가 \"발견만 보고\"라고 했어도 결론 줄은 적는다.")
+R_MEASURE = ("리포트의 「실측 필요」 줄에 쟀는지가 없다 (%s). 줄마다 \"쟀다: <값>\" 또는 \"못 쟀다: <이유>\"를 "
+             "적어 다시 낸다. 잴 수 있는 것은 지금 잰다. 해당 사항이 없으면 \"없음\"이라고 적는다.")
+R_UNMEASURED = ("「실측 필요」에 \"못 쟀다\"가 있는데 결론이 \"푸시 가능\"이다 (%s). 재지 못한 추정은 확인이 덜 된 "
+                "것이다. 결론을 \"푸시 보류\"로 내고 사람이 정할 것에 넣거나, 근거가 약하면 기각으로 옮겨 다시 낸다.")
+R_SCREEN = ("「화면 미확인」 줄에 로그인을 요청했는지가 없다 (%s). 줄마다 \"로그인 요청함\", \"요청 못 함: <이유>\", "
+            "\"표시 없음\" 중 하나를 적는다. \"표시 없음\"이 있으면 결론은 \"푸시 보류\"다.")
 R_SPLIT = ("병합·리베이스와 푸시를 한 명령에 묶으면 무엇이 푸시될지 미리 확인할 수 없다 (git %s). "
            "명령을 나눠 실행한다: 먼저 병합하고, 그다음 푸시한다.")
 R_WHERE = ("푸시할 폴더를 알 수 없다 (%s). 경로를 글자 그대로 적어 다시 실행한다: "
@@ -240,6 +246,41 @@ def verdict(report: str) -> Optional[str]:
     return "ok" if _GO.search(first) else None
 
 
+_SECTION = r"^##\s*%s[ \t]*[:：]?[ \t]*([^\n]*)\n?(.*?)(?=^##\s|^```|\Z)"
+_NONE = re.compile(r"^(?:[-*]\s*)?(?:없음|해당 없음|0건)[.。]?$")
+_RULE = re.compile(r"^\|?[\s:|-]+\|?$")
+
+
+def items(report: str, title: str) -> List[str]:
+    """The item lines of a report section ("## <title>"), without blank lines, table rules and "없음"."""
+    found = re.search(_SECTION % re.escape(title), report, re.M | re.S)
+    if not found:
+        return []
+    lines = [found.group(1)] + found.group(2).split("\n")
+    return [l.strip() for l in lines if l.strip() and not _NONE.match(l.strip()) and not _RULE.match(l.strip())]
+
+
+def unfinished(report: str, result: str) -> Optional[str]:
+    """Why a report with a conclusion still goes back: a "실측 필요" line that does not say whether it
+    was measured, an unmeasured one under "푸시 가능", or a "화면 미확인" line that does not say
+    whether a login was asked for. Both were skipped in practice: the caller pushed and never came back."""
+    measure = items(report, "실측 필요")
+    bare_lines = [l for l in measure if "쟀다" not in l]
+    if bare_lines:
+        return R_MEASURE % bare_lines[0][:80]
+    missed = [l for l in measure if "못 쟀다" in l]
+    if missed and result == "ok":
+        return R_UNMEASURED % missed[0][:80]
+    screen = items(report, "화면 미확인")
+    unmarked = [l for l in screen if not re.search(r"요청함|요청 못 함|표시 없음", l)]
+    if unmarked:
+        return R_SCREEN % unmarked[0][:80]
+    silent = [l for l in screen if "표시 없음" in l]
+    if silent and result == "ok":
+        return R_SCREEN % silent[0][:80]
+    return None
+
+
 def places(brief: str, cwd: str) -> List[str]:
     """Directories the brief may mean, best guess first."""
     labelled, others = [], []
@@ -274,14 +315,19 @@ def place_of(brief: str, cwd: str) -> Optional[Tuple[str, str]]:
     return next((where for where in map(target, places(brief, cwd)) if where), None)
 
 
-def record(event: dict, report: str, store: str) -> bool:
-    """True when the report must go back to the reviewer: a guarded worktree, no conclusion line."""
+def record(event: dict, report: str, store: str) -> Optional[str]:
+    """Why the report must go back to the reviewer (a guarded worktree: no conclusion line, or an
+    unfinished "실측 필요"/"화면 미확인" section), else None after recording the review."""
     result = verdict(report)
     where = place_of(brief_of(event), str(event.get("cwd") or ""))
     if where is None:
-        return False
+        return None
     if result is None:
-        return len(report) >= _REPORT and _NOTHING not in report  # a short note is not a report
+        # a short note is not a report
+        return R_NO_VERDICT if len(report) >= _REPORT and _NOTHING not in report else None
+    why = unfinished(report, result)
+    if why:
+        return why
     root, common = where
     now = in_worktree(root, sorted(unpushed(root, "HEAD") | dirty(root)))
     entry = {"at": time.strftime("%Y-%m-%dT%H:%M:%S%z"), "repo": common, "root": root, "verdict": result,
@@ -291,7 +337,7 @@ def record(event: dict, report: str, store: str) -> bool:
     os.makedirs(os.path.dirname(store), exist_ok=True)
     with open(store, "a", encoding="utf-8") as f:
         f.write(json.dumps(entry, ensure_ascii=True) + "\n")
-    return False
+    return None
 
 
 def recall(brief: str, cwd: str, store: str) -> Optional[str]:
@@ -440,9 +486,10 @@ def decide(event: dict, store: str = STORE) -> Optional[dict]:
     if event.get("agent_type") == REVIEWER:
         if name == "SubagentStop":
             again = record(event, str(event.get("last_assistant_message") or ""), store)
-            return {"decision": "block", "reason": R_NO_VERDICT} if again and not event.get("stop_hook_active") else None
+            return {"decision": "block", "reason": again} if again and not event.get("stop_hook_active") else None
         if name == "PreToolUse" and tool == "SubagentHandback":
-            return deny(R_NO_VERDICT) if record(event, str(given.get("message") or ""), store) else None
+            again = record(event, str(given.get("message") or ""), store)
+            return deny(again) if again else None
     if name == "PreToolUse" and tool in ("Agent", "Task") and given.get("subagent_type") == REVIEWER:
         why = recall(str(given.get("prompt") or ""), str(event.get("cwd") or os.getcwd()), store)
         return deny(why) if why else None

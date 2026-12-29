@@ -14,7 +14,10 @@ in the command it finds the directory (`git -C <dir>`, else the last `cd <dir>` 
 call, else `cwd`), the pushed branch (the refspec's destination, else the current branch) and
 asks `gh pr list --head <branch> --state all` on the host of the `origin` remote.
 
-- an open PR exists: silent
+- an open PR exists: silent, unless it has review comments nobody replied to or failed checks.
+  Then one line with both counts (`gh api …/pulls/<n>/comments`, `gh pr view --json
+  statusCheckRollup`): sessions pushed and reported "done" while comments sat unanswered and
+  CI was red, and came back only when the user said so
 - no PR at all (first push): silent
 - only merged / closed PRs: prints `additionalContext` with their numbers and states, so the
   session cannot report the push as reflected in a PR
@@ -92,6 +95,50 @@ def pushes(command: str, cwd: str) -> List[Tuple[str, Optional[str]]]:
     return found
 
 
+OPEN_NOTE = ("방금 푸시한 브랜치 `%(branch)s`의 열린 PR #%(number)s에 남은 것: %(left)s. "
+             "이것을 보기 전에는 \"반영했다\", \"끝났다\"고 보고하지 않는다. 답글 없는 코멘트는 타당한지 따져 "
+             "고치거나 답하고, 실패한 검사는 로그를 읽는다. 방금 푸시로 검사가 다시 돌면 그 결과를 본 뒤 보고한다.")
+_FAILED = {"FAILURE", "ERROR", "TIMED_OUT", "CANCELLED", "ACTION_REQUIRED", "STARTUP_FAILURE"}
+
+
+def unanswered(listed: Optional[str]) -> int:
+    """Review comments that start a thread nobody replied to. `listed`: "<id>\\t<in_reply_to_id>" lines."""
+    roots, replied = set(), set()
+    for row in (listed or "").splitlines():
+        cells = row.split("\t")
+        if len(cells) != 2 or not cells[0].strip().isdigit():
+            continue
+        if cells[1].strip().isdigit():
+            replied.add(cells[1].strip())
+        else:
+            roots.add(cells[0].strip())
+    return len(roots - replied)
+
+
+def failed(viewed: Optional[str]) -> int:
+    try:
+        checks = json.loads(viewed or "").get("statusCheckRollup") or []
+    except (ValueError, AttributeError):
+        return 0
+    return sum(1 for c in checks if isinstance(c, dict)
+               and str(c.get("conclusion") or c.get("state") or "").upper() in _FAILED)
+
+
+def open_note(branch: str, prs: list, remote: Tuple[str, str], directory: str, run: Runner) -> Optional[str]:
+    """What is left on the open PR of the pushed branch, or None when nothing is."""
+    number = next((p.get("number") for p in prs if str(p.get("state", "")).upper() == "OPEN"), None)
+    if number is None:
+        return None
+    host, repo = remote
+    comments = unanswered(run(["gh", "api", "--hostname", host, "--paginate",
+                               "repos/%s/pulls/%s/comments" % (repo, number),
+                               "--jq", ".[] | [.id, .in_reply_to_id] | @tsv"], directory))
+    red = failed(run(["gh", "pr", "view", str(number), "--repo", "%s/%s" % remote,
+                      "--json", "statusCheckRollup"], directory))
+    left = (["답글 없는 리뷰 코멘트 %d개" % comments] if comments else []) + (["실패한 검사 %d개" % red] if red else [])
+    return OPEN_NOTE % {"branch": branch, "number": number, "left": ", ".join(left)} if left else None
+
+
 def parse_remote(url: str) -> Optional[Tuple[str, str]]:
     """(host, owner/name) of a git remote URL."""
     match = _REMOTE.match(url.strip())
@@ -137,7 +184,8 @@ def check(command: str, cwd: str, run: Runner = _run) -> Optional[str]:
             prs = json.loads(listed or "")
         except ValueError:
             continue
-        text = verdict(branch, prs if isinstance(prs, list) else [])
+        prs = [p for p in prs if isinstance(p, dict)] if isinstance(prs, list) else []
+        text = verdict(branch, prs) or open_note(branch, prs, remote, directory, run)
         if text and text not in messages:
             messages.append(text)
     return "\n".join(messages) or None

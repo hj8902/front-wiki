@@ -24,7 +24,11 @@ The first prompt of a session also gets the PERSONA line, when `cwd` is this che
 repository with a project file (`.claude/fw-project.json`, see `fwlib/projects.py`): a brief that forgets to point at `persona/persona.md` must not let a work session skip
 it (two sessions did, and started without a ticket). "First" is a marker file per `session_id`
 under the temp dir, so the line comes once; no `session_id`, no line. `FRONT_WIKI_PERSONA_HOOK=off`
-drops it.
+drops it. The line comes again on the first prompt after the conversation was summarized
+(a new `isCompactSummary` record in `transcript_path`): the summary drops what the session
+read from the persona file, and in one long session 23 of 25 avoidable corrections came after
+a summary. The marker keeps how far the transcript was read, so each prompt reads only what
+was added since.
 
 A prompt that asks for research, in a session whose `cwd` is front-wiki, gets the RESEARCH line:
 the parent session hands research to a new session instead of doing it itself (asked 2026-12-03;
@@ -61,12 +65,30 @@ PERSONA = ("업무 절차: 프로젝트 레포(`.claude/fw-project.json`이 있�
            "일을 하기 전에 `%s`를 처음부터 끝까지 읽고 그 절차대로 일한다. 브리프에 이 말이 없어도 "
            "읽는다. 티켓을 먼저 만들고 그 키로 워크트리를 만드는 순서도 거기에 있다. 프로젝트 레포의 코드를 "
            "고치지 않는 세션(위키 정리, 조사)이면 이 줄은 무시한다.")
+PERSONA_AGAIN = "대화가 요약돼 앞에서 읽은 업무 절차가 빠졌을 수 있다. 아래대로 다시 읽는다.\n"
 MARKS = Path(tempfile.gettempdir()) / "front-wiki-hook"
+_SUMMARY = re.compile(rb'"isCompactSummary":\s*true')
 
 
-def persona_line(session_id: str, cwd: str, repo_dir: Path = REPO_DIR, marks: Path = MARKS) -> str:
+def _summaries_since(transcript: str, offset: int) -> tuple:
+    """(summary records added after `offset` bytes, new offset). A missing or shrunk file
+    (a resumed copy) is read from the start."""
+    try:
+        size = os.path.getsize(transcript)
+        if size < offset:
+            offset = 0
+        with open(transcript, "rb") as handle:
+            handle.seek(offset)
+            return len(_SUMMARY.findall(handle.read())), size
+    except OSError:
+        return 0, offset
+
+
+def persona_line(session_id: str, cwd: str, repo_dir: Path = REPO_DIR, marks: Path = MARKS,
+                 *, transcript: str = "") -> str:
     """The PERSONA line for the first prompt of a session started in this checkout or in a
-    repository with a project file, else "". Leaves a marker so the session gets it once."""
+    repository with a project file, and for the first prompt after each summary of the
+    conversation, else "". The marker holds how far `transcript` was read."""
     persona = Path(repo_dir) / "persona" / "persona.md"
     if not re.match(r"^[\w-]{1,80}$", session_id or "") or not persona.is_file():
         return ""
@@ -76,11 +98,18 @@ def persona_line(session_id: str, cwd: str, repo_dir: Path = REPO_DIR, marks: Pa
             or (os.path.isdir(here) and projects.for_folder(here, Path(repo_dir) / "projects"))):
         return ""
     mark = Path(marks) / ("persona-%s" % session_id)
-    if mark.exists():
-        return ""
+    line = PERSONA % str(persona).replace(str(Path.home()), "~", 1)
+    first = not mark.exists()
+    try:
+        offset = 0 if first else int(mark.read_text(encoding="utf-8").strip() or 0)
+    except (OSError, ValueError):
+        offset = 0
+    found, offset = _summaries_since(transcript, offset) if transcript else (0, offset)
     Path(marks).mkdir(parents=True, exist_ok=True)
-    mark.write_text("", encoding="utf-8")
-    return PERSONA % str(persona).replace(str(Path.home()), "~", 1)
+    mark.write_text(str(offset), encoding="utf-8")
+    if first:
+        return line
+    return PERSONA_AGAIN + line if found else ""
 
 
 RESEARCH_MARK = "[리서치 세션]"
@@ -215,7 +244,8 @@ def main() -> int:
         return 0
     if os.environ.get("FRONT_WIKI_PERSONA_HOOK", "").lower() != "off":
         try:
-            persona = persona_line(str(data.get("session_id") or ""), cwd)
+            persona = persona_line(str(data.get("session_id") or ""), cwd,
+                                   transcript=str(data.get("transcript_path") or ""))
         except Exception:  # noqa: BLE001 - never block a prompt
             persona = ""
         if persona:

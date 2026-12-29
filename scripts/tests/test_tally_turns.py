@@ -53,6 +53,69 @@ class TallyTest(unittest.TestCase):
         self.assertEqual([(t.source, t.text) for t in result.turns],
                          [("U", "pr 주소"), ("Q", "아니 왜 안만든거야???"), ("U", "오케이, draft 저장")])
 
+    def test_summary_line_is_not_a_turn_and_does_not_swallow_queued_text(self):
+        summary = user("2026-12-01T02:00:00Z", "<artifact-content-authored-by-others/> 요약: 사용자가 '남은거는?'이라고 물었다")
+        summary["isCompactSummary"] = True
+        path = self.write("a.jsonl", [
+            user("2026-12-01T01:00:00Z", "시작해"),
+            queued("2026-12-01T01:10:00Z", "남은거는?"),
+            summary,
+            user("2026-12-01T02:01:00Z", "This session is being continued 뒤에 붙은 요약"),
+            user("2026-12-01T02:02:00Z", "다음"),
+        ])
+        result = tt.tally(path)
+        self.assertEqual([(t.source, t.text) for t in result.turns],
+                         [("U", "시작해"), ("Q", "남은거는?"), ("U", "다음")])
+
+    def test_queued_text_quoting_an_earlier_turn_is_kept(self):
+        path = self.write("a.jsonl", [
+            user("2026-12-01T01:00:00Z", "토글을 바꾸면 이렇게 됩니다"),
+            queued("2026-12-01T01:10:00Z", "넌 왜 이 생각을 못해? \"토글을 바꾸면 이렇게 됩니다\" 읽기전용으로 하면 되잖아"),
+            queued("2026-12-01T01:11:00Z", "응"),
+            user("2026-12-01T01:20:00Z", "응용 사례도 보여줘"),
+            user("2026-12-01T01:21:00Z", "다음"),
+            user("2026-12-01T01:22:00Z", "다음"),
+            user("2026-12-01T01:23:00Z", "그 응답 형식 말고"),
+        ])
+        result = tt.tally(path)
+        self.assertEqual([t.source for t in result.turns], ["U", "Q", "Q", "U", "U", "U", "U"])
+
+    def test_one_user_line_takes_one_queued_line(self):
+        path = self.write("a.jsonl", [
+            queued("2026-12-01T01:00:00Z", "커밋 푸시"),
+            queued("2026-12-01T01:00:30Z", "커밋 푸시"),
+            user("2026-12-01T01:01:00Z", "커밋 푸시"),
+        ])
+        result = tt.tally(path)
+        self.assertEqual([t.source for t in result.turns], ["Q", "U"])
+
+    def test_attachment_only_text_is_a_turn_and_pairs_with_its_queue_line(self):
+        def attached(ts, prompt):
+            return {"type": "attachment", "timestamp": ts,
+                    "attachment": {"type": "queued_command", "prompt": prompt}}
+        path = self.write("a.jsonl", [
+            user("2026-12-01T01:00:00Z", "시작해"),
+            {"type": "queue-operation", "operation": "enqueue", "timestamp": "2026-12-01T01:01:00Z"},
+            attached("2026-12-01T01:01:05Z", "스토리북 띄워"),
+            queued("2026-12-01T01:02:00Z", "로그인 해줄게"),
+            attached("2026-12-01T01:02:05Z", "로그인 해줄게"),
+            attached("2026-12-01T01:03:00Z", "<task-notification>끝</task-notification>"),
+            attached("2026-12-01T01:04:00Z", [{"type": "text", "text": "<system-reminder>알림</system-reminder>"}]),
+        ])
+        result = tt.tally(path)
+        self.assertEqual([(t.source, t.text) for t in result.turns],
+                         [("U", "시작해"), ("Q", "스토리북 띄워"), ("Q", "로그인 해줄게")])
+
+    def test_memory_written_from_a_python_heredoc_is_listed(self):
+        path = self.write("a.jsonl", [
+            user("2026-12-01T01:00:00Z", "기억해"),
+            tool("2026-12-01T01:00:30Z", "Bash",
+                 command="python3 - <<'EOF'\nfrom pathlib import Path\nPath('" + MEMORY + "x.md').write_text('a')\nEOF"),
+            tool("2026-12-01T01:00:40Z", "Bash", command="cat " + MEMORY + "x.md"),
+        ])
+        result = tt.tally(path)
+        self.assertEqual([w.file for w in result.writes], ["x.md"])
+
     def test_memory_writes_are_listed_with_the_turn_before_them(self):
         path = self.write("a.jsonl", [
             user("2026-12-01T01:00:00Z", "앞으로 api-generated 는 손으로 쓰지마"),

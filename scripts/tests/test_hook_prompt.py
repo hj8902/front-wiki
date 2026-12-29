@@ -166,6 +166,35 @@ class PersonaLineTest(unittest.TestCase):
         self.assertEqual(self.line("s-1", str(self.repo)), "")
         self.assertIn("persona.md", self.line("s-2", str(self.repo / "scripts")))
 
+    def test_line_comes_again_after_each_summary_of_the_conversation(self):
+        transcript = Path(self._tmp.name) / "t.jsonl"
+        transcript.write_text('{"type":"user"}\n', encoding="utf-8")
+
+        def line():
+            return hook_prompt.persona_line("s-9", str(self.repo), self.repo, self.marks,
+                                            transcript=str(transcript))
+
+        self.assertIn("persona/persona.md", line())
+        self.assertEqual(line(), "")
+        with open(transcript, "a", encoding="utf-8") as handle:
+            handle.write('{"type":"user","isCompactSummary":true}\n{"type":"assistant"}\n')
+        again = line()
+        self.assertTrue(again.startswith(hook_prompt.PERSONA_AGAIN))
+        self.assertIn("persona/persona.md", again)
+        self.assertEqual(line(), "")
+        with open(transcript, "a", encoding="utf-8") as handle:
+            handle.write('{"type":"user","isCompactSummary": true}\n')
+        self.assertIn("persona/persona.md", line())
+        self.assertEqual(hook_prompt.persona_line("s-9", str(self.repo), self.repo, self.marks,
+                                                  transcript=str(transcript) + ".gone"), "")
+
+    def test_summary_already_in_the_transcript_at_the_first_prompt_is_not_repeated(self):
+        transcript = Path(self._tmp.name) / "resumed.jsonl"
+        transcript.write_text('{"type":"user","isCompactSummary":true}\n', encoding="utf-8")
+        args = ("s-10", str(self.repo), self.repo, self.marks)
+        self.assertIn("persona/persona.md", hook_prompt.persona_line(*args, transcript=str(transcript)))
+        self.assertEqual(hook_prompt.persona_line(*args, transcript=str(transcript)), "")
+
     def test_repositories_with_a_project_file_get_it_other_folders_do_not(self):
         base = Path(os.path.realpath(self._tmp.name))
         front, plain = base / "front", base / "plain"

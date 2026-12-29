@@ -5,7 +5,8 @@
 
 뽑는 것 넷과 빈 표 하나:
   1. 사용자 턴 — `type=user` 줄(U)과, 세션이 일하는 중에 보내 대기열 줄
-     (`queue-operation`·`enqueue`)에만 남은 글(Q). 두 곳에 다 있으면 한 번만.
+     (`queue-operation`·`enqueue`)이나 첨부 줄(`queued_command`)에만 남은 글(Q).
+     두 곳에 다 있으면 한 번만. 요약 줄(`isCompactSummary`)은 사람 글이 아니다.
   2. 메모리 쓰기 — 메모리 폴더(`…/memory/*.md`)에 쓴 Write·Edit·Bash 호출과 직전 사용자 말.
   3. 기억 요청 — "기억해", "다음부터", "앞으로 … 하지 마" 같은 말이 든 사용자 턴.
      뒤따른 메모리 쓰기가 있으면 그 파일을, 없으면 "세션 안에만"이라고 적는다.
@@ -38,6 +39,7 @@ _REMINDER = re.compile(r"<system-reminder>.*?</system-reminder>", re.S)
 NOT_HUMAN = (
     "<task-notification", "<agent-message", "<cross-session-message", "<system-reminder",
     "<side-sessions-event", "<ci-monitor-event", "<local-command", "<command-name",
+    "<artifact-content-authored-by-others",
     "Another Claude session sent", "Base directory for this skill",
     "This session is being continued", "Background (from the session",
     "[Request interrupted", "Caveat:",
@@ -54,8 +56,10 @@ PROMISE = re.compile(
 )
 _SENTENCE = re.compile(r"[^.。\n]*")
 _MEMORY_PATH = re.compile(r"/memory/([\w.-]+\.md)")
-_BASH_WRITES = re.compile(r">>?|\btee\b|\bsed\s+-i|\brm\b|\bmv\b|\bcp\b|open\([^)]*['\"][wa]['\"]")
+_BASH_WRITES = re.compile(
+    r">>?|\btee\b|\bsed\s+-i|\brm\b|\bmv\b|\bcp\b|open\([^)]*['\"][wa]['\"]|\.write_text\(|\.write\(")
 FOLLOW_TURNS = 2  # 기억 요청 뒤 이만큼의 사용자 턴 안에 쓴 메모리를 그 요청의 기록으로 본다.
+DELIVERY_SPAN = 3  # 대기열 글은 뒤따르는 user 줄 이만큼 안에서만 "전달된 것"을 찾는다.
 
 
 def norm(text: str) -> str:
@@ -69,6 +73,9 @@ def is_human(text: Optional[str]) -> bool:
 def user_text(record: dict) -> Optional[str]:
     """user 줄에서 사람이 쓴 글만. 도구 결과·메타 줄·붙은 알림은 뺀다."""
     if record.get("type") != "user" or record.get("isMeta") or record.get("isSidechain"):
+        return None
+    if record.get("isCompactSummary"):
+        # 요약 줄은 앞 구간의 사용자 말을 인용한다. 사람 글로 세면 인용된 대기열 글이 중복으로 버려진다.
         return None
     content = (record.get("message") or {}).get("content")
     if isinstance(content, str):
@@ -89,6 +96,24 @@ def queued_text(record: dict) -> Optional[str]:
         return None
     content = record.get("content")
     return content if isinstance(content, str) and is_human(content) else None
+
+
+def attached_text(record: dict) -> Optional[str]:
+    """일하는 중에 보낸 글이 턴 사이에 끼어 전달될 때 남는 첨부 줄. 대기열 줄의 content가 빈 경우가 있다."""
+    if record.get("type") != "attachment":
+        return None
+    attachment = record.get("attachment") or {}
+    if attachment.get("type") != "queued_command":
+        return None
+    prompt = attachment.get("prompt")
+    if isinstance(prompt, list):
+        parts = [_REMINDER.sub("", b.get("text", "")).strip()
+                 for b in prompt if isinstance(b, dict) and b.get("type") == "text"]
+        prompt = "\n".join(p for p in parts if is_human(p))
+    if not isinstance(prompt, str):
+        return None
+    prompt = _REMINDER.sub("", prompt).strip()
+    return prompt if is_human(prompt) else None
 
 
 @dataclass
@@ -225,28 +250,62 @@ def tally(path: Path) -> Tally:
         if text:
             events.append((ts, "Q", norm(text)))
             continue
+        text = attached_text(record)
+        if text:
+            events.append((ts, "A", norm(text)))
+            continue
         if record.get("type") == "assistant" and not record.get("isSidechain"):
             for tool, name, body in _memory_writes(record):
                 events.append((ts, "W", (tool, name, body)))
             for sentence in _promises(record):
                 events.append((ts, "P", sentence))
-    typed = [payload for _, kind, payload in events if kind == "U"]
-    seen = set()
-    for ts, kind, payload in events:
+    dropped = _delivered(events)
+    for index, (ts, kind, payload) in enumerate(events):
         if kind == "U":
             result.turns.append(Turn(ts, "U", payload))
-        elif kind == "Q":
-            # 대기열 글이 나중에 user 줄로도 들어오면 같은 글이다.
-            if payload in seen or any(payload in u or u in payload for u in typed):
-                continue
-            seen.add(payload)
-            result.turns.append(Turn(ts, "Q", payload))
+        elif kind in ("Q", "A"):
+            if index not in dropped:
+                result.turns.append(Turn(ts, "Q", payload))
         elif kind == "W":
             tool, name, body = payload
             result.writes.append(MemoryWrite(ts, tool, name, body, len(result.turns)))
         else:
             result.promises.append(Promise(ts, payload, len(result.turns)))
     return result
+
+
+def _delivered(events: list) -> set:
+    """대기열·첨부 글 가운데 세지 않을 것의 자리.
+
+    같은 글은 세 곳에 남을 수 있다: 대기열 줄(Q), 첨부 줄(A), 뒤에 전달된 user 줄(U).
+    - Q·A 뒤의 user 줄 DELIVERY_SPAN개 안에 같은 글(또는 그 글이 절반 이상인 글)이 있으면 그 user 줄이 전달본이다.
+      user 줄 하나는 대기열 글 하나만 받는다. 전사 어디든 글자가 겹치면 빼던 방식은, 사용자 말을
+      인용한 긴 글과 짧은 대기열 글을 같은 글로 봤다.
+    - 첨부 줄은 앞의 같은 대기열 줄과 한 건이다.
+    """
+    dropped, used_u, used_q = set(), set(), set()
+    user_at = [i for i, e in enumerate(events) if e[1] == "U"]
+    for index, (_, kind, payload) in enumerate(events):
+        if kind not in ("Q", "A"):
+            continue
+        if kind == "A":
+            twin = next((j for j in range(index - 1, -1, -1)
+                         if events[j][1] == "Q" and events[j][2] == payload and j not in used_q), None)
+            if twin is not None:
+                used_q.add(twin)
+                dropped.add(index)
+                continue
+        later = [j for j in user_at if j > index][:DELIVERY_SPAN]
+        match = next((j for j in later if j not in used_u and events[j][2] == payload), None)
+        if match is None:
+            # 여러 대기열 글이 한 user 줄로 묶여 전달된 경우. 짧은 글("응")이 긴 글 안의 글자와
+            # 겹친 것은 전달본이 아니므로, 그 user 줄의 절반 이상을 차지할 때만 같은 글로 본다.
+            match = next((j for j in later if j not in used_u and payload in events[j][2]
+                          and len(payload) * 2 >= len(events[j][2])), None)
+        if match is not None:
+            used_u.add(match)
+            dropped.add(index)
+    return dropped
 
 
 def _files_near(result: Tally, turn_index: int, span: int = FOLLOW_TURNS) -> List[str]:
