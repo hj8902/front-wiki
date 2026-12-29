@@ -20,6 +20,7 @@ FULL = {
     "generated": [r"/src/api/[^/]+/types/"],
     "topics": ["결제", "배포·환경"],
     "fact_base": "origin/main",
+    "plugins": {"acme-review@acme-plugins": "https://github.example.com/acme/plugins.git"},
 }
 
 
@@ -53,6 +54,7 @@ class ProjectsTest(unittest.TestCase):
 
         self.assertEqual((found.generated, found.topics, found.fact_base),
                          ((r"/src/api/[^/]+/types/",), ("결제", "배포·환경"), "origin/main"))
+        self.assertEqual(found.plugins, tuple(FULL["plugins"].items()))
 
     def test_topic_order_is_empty_without_a_usable_file(self):
         self.assertEqual((projects.topic_order(self.app), projects.topic_order("")), ((), ()))
@@ -84,7 +86,10 @@ class ProjectsTest(unittest.TestCase):
 
     def test_bad_files_raise(self):
         for data in ("{not json", "[]", {"remote": "x"}, {"key": ""}, dict(FULL, branch_name="("),
-                     dict(FULL, memory_dirs="-acme"), dict(FULL, review_before_push="yes")):
+                     dict(FULL, memory_dirs="-acme"), dict(FULL, review_before_push="yes"),
+                     dict(FULL, plugins=["acme-review@acme-plugins"]), dict(FULL, plugins={"acme-review": "x"}),
+                     dict(FULL, plugins={"--help@acme": "https://github.example.com/acme/plugins.git"}),
+                     dict(FULL, plugins={"acme-review@acme-plugins": "--upload-pack=x"})):
             self._write(self.app, data)
             with self.assertRaises(projects.ConfigError, msg=repr(data)):
                 projects.load(self.app / ".claude" / "fw-project.json")

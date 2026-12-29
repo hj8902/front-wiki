@@ -28,7 +28,7 @@
 #               not approved, and commits to this repository are refused.
 #
 # What it does NOT do: install git / python3 / node / Claude Code / gh, clone the project
-# repositories, log in anywhere, or enable plugins. Those are done by a person.
+# repositories, or log in anywhere (a person does those). Plugins: scripts/plugins.py.
 # macOS, Linux and WSL only (it makes symbolic links).
 set -euo pipefail
 

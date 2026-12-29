@@ -16,6 +16,8 @@ names no organization, repository or channel.
       "slack_no_post": ["C0000000000"],           channels never posted to
       "generated": ["/src/api/[^/]+/types/"],     generated files, never edited by hand
       "topics": ["결제", "배포·환경"],              order of the topic sections in the doc index
+      "plugins": {"acme-review@acme-plugins":     Claude Code plugins the work uses, each with the
+          "https://github.example.com/acme/plugins.git"},    git address of its marketplace
       "fact_base": "origin/main"                  the branch project facts are checked against
     }
 
@@ -57,6 +59,9 @@ _PATTERN_LISTS = ("generated",)
 
 # A key and a skill name become folder names on this machine, so they may not hold a path.
 _NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
+# Both go to the `claude plugin` command line, so neither may read as an option.
+_PLUGIN = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*@[A-Za-z0-9][A-Za-z0-9._-]*")
+_PLUGIN_SOURCE = re.compile(r"https://[A-Za-z0-9.-]+/[A-Za-z0-9._/-]+\.git")
 MATCH_SECONDS = 0.5   # one pattern
 BUDGET_SECONDS = 2.0  # every pattern of one hook run
 
@@ -119,6 +124,7 @@ class Project:
     generated: Tuple[str, ...] = ()
     topics: Tuple[str, ...] = ()
     fact_base: str = ""
+    plugins: Tuple[Tuple[str, str], ...] = ()
 
     def branch_ok(self, name: str) -> bool:
         return not self.branch_name or bool(search(self.branch_name, name, re.I))
@@ -204,6 +210,12 @@ def load(path) -> Project:
                 re.compile(pattern)
             except re.error as error:
                 raise ConfigError("%s: `%s` has a bad pattern (%s)" % (path, name, error))
+    plugins = data.get("plugins", {})
+    if not isinstance(plugins, dict) or not all(
+            _PLUGIN.fullmatch(name) and isinstance(source, str) and _PLUGIN_SOURCE.fullmatch(source)
+            for name, source in plugins.items()):
+        raise ConfigError("%s: `plugins` must map `<plugin>@<marketplace>` to an https git address" % path)
+    values["plugins"] = tuple(plugins.items())
     return Project(**values)
 
 
