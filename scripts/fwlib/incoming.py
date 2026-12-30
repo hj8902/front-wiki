@@ -16,7 +16,7 @@ Per page, three versions of its files are compared, as git blobs:
     main == base          only this machine changed the page (or nobody did): left alone
     here == base          `taken`: main's version is written, records follow
     gone from main        and unchanged here: `retired`, the files go, the record is marked deprecated,
-                          an approved bundle is rejected (an open one goes back to review)
+                          an approved bundle is rejected (an open one keeps its status, see below)
     main in our history   an earlier version of ours arrived on main; ours is newer: left alone
     all three differ      `conflict`: nothing is overwritten; when the page has a bundle, main's version is put in
                           `_local/incoming/<key>/<slug>.md` and the bundle goes back to review

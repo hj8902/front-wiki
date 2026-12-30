@@ -82,6 +82,9 @@ _HUSKY_OFF = re.compile(r"\bHUSKY(?:_SKIP_HOOKS)?=(?:0|1|false|true)\b")
 _PR_CREATE = re.compile(r"\bgh\s+pr\s+create\b([^|;&]*)")
 _BASE = re.compile(r"(?:--base|-B)[=\s]+[\"']?([^\s\"']+)")
 _HEAD = re.compile(r"\s(?:--head|-H)[=\s]+[\"']?([^\s\"';&|]+)")
+_PR_NAMED = re.compile(r"\bpr\s+edit\s+[^\s-]|\s\d+(?=\s|$)|/pull/\d+")  # `gh pr edit 12`, `… edit <branch>`
+_SWITCHES = re.compile(r"\bgit\b[^|;&\n]*\b(?:switch|checkout)\b")
+_TRUNKS = {"main", "master", "develop"}
 _PR_TITLED = re.compile(r"\bgh\s+pr\s+(create|edit)\b")
 _TITLE = re.compile(r"(?:\s--title|\s-t)[=\s]+(\"(?:[^\"\\]|\\.)*\"|'[^']*'|[^\s;&|]+)")
 _ALLOW_TITLE = re.compile(r"\bFW_ALLOW_TITLE=1\b")
@@ -325,13 +328,28 @@ def bad_title(command: str, project) -> Optional[str]:
     return "지금 제목: %s" % value[:60]
 
 
-def _head(cmd: str, cwd: str) -> str:
-    """The branch a PR command is about: `--head`, else the one checked out where it runs; "" when
-    unknown (also on a trunk: the PR is then named by its number)."""
-    named = _HEAD.search(cmd)
-    if named:
-        return named.group(1).split(":")[-1]
-    place = _works_in(cmd, cwd)
+def _heads(cmd: str, cwd: str) -> List[str]:
+    """The branches the PR calls in `cmd` are about: `--head`, else the one checked out where they run.
+
+    [] when one cannot be told (a PR named by its number, a branch switched to in the same command,
+    a trunk): the checks then run."""
+    found, here = [], None
+    for call in _PR_CALL.findall(cmd):
+        named = _HEAD.search(call)
+        if named:
+            found.append(named.group(1).split(":")[-1])
+            continue
+        if _PR_NAMED.search(call) or _SWITCHES.search(cmd):
+            return []
+        if here is None:
+            here = _branch_at(_works_in(cmd, cwd))
+        if not here or here in _TRUNKS:
+            return []
+        found.append(here)
+    return found
+
+
+def _branch_at(place: str) -> str:
     if not projects_at(place):
         return ""
     try:
@@ -339,8 +357,7 @@ def _head(cmd: str, cwd: str) -> str:
                               capture_output=True, text=True, timeout=projects.GIT_TIMEOUT)
     except (OSError, subprocess.SubprocessError):
         return ""
-    name = done.stdout.strip() if done.returncode == 0 else ""
-    return "" if name in ("main", "master") else name
+    return done.stdout.strip() if done.returncode == 0 else ""
 
 
 def check_bash(command: str, cwd: str) -> Optional[str]:
@@ -348,8 +365,8 @@ def check_bash(command: str, cwd: str) -> Optional[str]:
     names = [] if _ALLOW_BRANCH.search(cmd) else new_branches(cmd)
     create, titled = _PR_CREATE.search(cmd), _PR_TITLED.search(cmd)
     about = targets(cmd, cwd) if names or create or titled else []
-    head = _head(cmd, cwd) if create or titled else ""
-    about_pr = [p for p in _pr_projects(cmd, about) if not head or p.own_branch(head)]
+    heads = _heads(cmd, cwd) if create or titled else []
+    about_pr = [p for p in _pr_projects(cmd, about) if not heads or any(p.own_branch(head) for head in heads)]
     for name in names:
         for project in about:
             if not project.branch_ok(name):

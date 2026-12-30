@@ -19,7 +19,7 @@ asks `gh pr list --head <branch> --state all` on the host of the `origin` remote
 
 Skipped: `--dry-run`/`-n`, `--delete`/`-d`, `--tags`, `--mirror`, `--all`, `--prune`, pushes to
 main/master/develop. The text of heredocs and message arguments is not looked at.
-`FRONT_WIKI_PUSH_HOOK=off` turns the hook off. `gh` gets 10 seconds; when it fails or anything
+`FRONT_WIKI_PUSH_HOOK=off` turns the PR notice off; a queue entry is still stamped. `gh` gets 10 seconds; when it fails or anything
 unexpected happens the hook exits 0 without output. Standard library only.
 """
 from __future__ import annotations
@@ -32,12 +32,11 @@ import sys
 from typing import Callable, List, Optional, Tuple
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from hook_guard import _GIT, _args, strip_texts  # noqa: E402
+from hook_guard import _GIT, _TRUNKS, _args, strip_texts  # noqa: E402
 
 _CD = re.compile(r"(?:^|[;&|\n(]\s*)cd\s+(\"[^\"]+\"|'[^']+'|[^\s;&|]+)")
 _SKIP_FLAGS = {"--dry-run", "-n", "--delete", "-d", "--tags", "--mirror", "--all", "--prune"}
 _VALUE_FLAGS = {"-o", "--push-option", "--repo", "--receive-pack", "--exec"}
-_TRUNKS = {"main", "master", "develop"}
 _REMOTE = re.compile(r"^(?:https?://(?:[^@/]+@)?|ssh://(?:[^@/]+@)?|[^@/:]+@)([^/:]+)[:/](?:\d+/)?(.+?)(?:\.git)?/?$")
 
 Runner = Callable[[List[str], str], Optional[str]]

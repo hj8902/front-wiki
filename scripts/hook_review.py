@@ -24,7 +24,7 @@ this hook cannot work out. `git commit … && git push` is judged by the worktre
 Guarded: a repository with a project whose `.claude/fw-project.json` sets `review_before_push`
 (`fwlib/projects.py`); this file names no repository. In a repository with several apps, only that
 project's work: a branch of its `work_branch` form, or files in its folder. Let through: every other
-repository; another app's work; commits already on the remote; front-wiki's deployed pages and persona, not the scripts copied with them (`_PAGES`); dry runs, deletions, tags.
+repository; another app's work; commits already on the remote; front-wiki's deployed pages and persona (still asked about on a branch that is no ticket's), not the scripts copied with them (`_PAGES`); dry runs, deletions, tags.
 Whitespace is ignored, so a formatter in the commit hook does not ask for another review.
 A change of comments alone in a script file (`_SCRIPT`) a review has seen passes too (2026-12-21:
 a wrong comment is acceptable when the code is right, and such a review took 10 to 45 minutes).

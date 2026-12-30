@@ -244,6 +244,16 @@ class OneAppOfManyTest(unittest.TestCase):
         self.assertIsNone(self.denied(create + " --head me:xyz-3", "abc-3"))
         self.assertIn("PR 제목", self.denied("gh pr edit 12 --title 'fix: x'", "main") or "")
 
+    def test_a_pr_whose_branch_cannot_be_told_is_checked(self):
+        create = "gh pr create --base main --title 'fix: x'"
+        for command, branch in ((create + " && gh api -H Accept:json /x", "abc-3"),
+                                ("gh pr edit 12 --title 'fix: x'", "xyz-3"), ("gh pr edit --title 'fix: x' 12", "xyz-3"),
+                                ("gh pr edit abc-3 --title 'fix: x'", "xyz-3"),
+                                ("git switch abc-3 && " + create, "xyz-3"), (create, "develop"),
+                                (create + " --head xyz-3; " + create + " --head abc-3", "xyz-3")):
+            self.assertIsNotNone(self.denied(command, branch), command)
+        self.assertIsNone(self.denied("gh pr edit --title 'fix: x'", "xyz-3"))
+
     def test_a_branch_without_a_ticket_is_still_refused(self):
         why = self.denied("git switch -c fix-something", "main")
         self.assertIn("사용자에게 묻는다", why)

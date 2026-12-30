@@ -141,7 +141,7 @@ def _approve(args) -> int:
                          % (args.id, args.local_dir / candidates.OWNER_FILE))
     if cand.get("pre_read") and copied.app_of(REPO_DIR):
         raise ValueError("%s: a pre_read page writes to this person's own ~/.claude/CLAUDE.md; from a project's "
-                         "copy only the repository is written. Leave it to the wiki owner, or reject it and judge it again as a doc" % args.id)
+                         "copy only the repository is written. Leave it to the wiki owner, or reject it and judge it again as a doc under another `title_en`" % args.id)
     _check_rewritten(args, cand)
     if cand.get("layer") == "projects":
         _check_leaks(args, cand)
