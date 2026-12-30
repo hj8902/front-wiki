@@ -18,7 +18,8 @@ never block a prompt. Standard library only; well under a second.
 Every prompt also gets the LANGUAGE line, wiki match or not: in a long session the rule in
 CLAUDE.md is far behind and English narration comes back, and `hook_language.py` can only
 refuse a call after the English sentence is already on screen. `FRONT_WIKI_LANG_HOOK=off`
-drops the line.
+drops the line. The REPORT line follows it for the same reason: `hook_report.py` sees a report only
+once it is on screen. `FRONT_WIKI_REPORT_HOOK=off` drops it.
 
 The first prompt of a session also gets the PERSONA line, when `cwd` is this checkout or a
 repository with a project file (`.claude/fw-project.json`, see `fwlib/projects.py`): a brief that forgets to point at `persona/persona.md` must not let a work session skip
@@ -61,6 +62,8 @@ LANGUAGE = ("언어: 이 턴의 모든 글을 한국어로 쓴다. 생각(thinki
             "요약 상자, 답이 모두 해당한다. \"Now …\", \"Next, …\" 같은 영어 진행 문장을 쓰지 않는다. "
             "코드·경로·식별자만 원문 그대로 둔다.")
 
+REPORT = ("보고: 파일을 고쳤거나 요약 상자를 낸 턴의 답은 첫 세 줄을 `**결론:** …` / `**상태:** …` / `**할 일:** …`로 "
+          "시작한다. 문단도 결론을 먼저, 사유를 뒤에 쓴다.")
 
 PERSONA = ("업무 절차: 프로젝트 레포(`.claude/fw-project.json`이 있는 레포)의 업무를 맡은 세션이면, 다른 "
            "일을 하기 전에 `%s`를 처음부터 끝까지 읽고 그 절차대로 일한다. 브리프에 이 말이 없어도 "
@@ -278,6 +281,8 @@ def main() -> int:
             queue = ""
         if queue:
             context = queue + ("\n\n" + context if context else "")
+    if os.environ.get("FRONT_WIKI_REPORT_HOOK", "").lower() != "off":
+        context = REPORT + ("\n\n" + context if context else "")
     if os.environ.get("FRONT_WIKI_LANG_HOOK", "").lower() != "off":
         context = LANGUAGE + ("\n\n" + context if context else "")
     if context:

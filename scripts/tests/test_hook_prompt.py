@@ -11,6 +11,8 @@ from unittest import mock
 import hook_prompt
 from fwlib import frontmatter
 
+ALWAYS = hook_prompt.LANGUAGE + "\n\n" + hook_prompt.REPORT  # a prompt with nothing else to say
+
 
 def _page(dir_, type_, slug, title, body, layer="wiki", key=None, status="approved"):
     meta = {"layer": layer, "type": type_}
@@ -135,10 +137,10 @@ class HookTest(unittest.TestCase):
                     self.assertTrue(data["hookSpecificOutput"]["additionalContext"].startswith(hook_prompt.LANGUAGE))
                 else:
                     self.assertEqual(json.loads(out.getvalue())["hookSpecificOutput"]["additionalContext"],
-                                     hook_prompt.LANGUAGE)
+                                     ALWAYS)
             out = io.StringIO()
             with mock.patch("sys.stdin", io.StringIO(json.dumps({"prompt": "xyzzy", "cwd": "/x"}))), \
-                    mock.patch.dict(os.environ, {"FRONT_WIKI_LANG_HOOK": "off"}), redirect_stdout(out):
+                    mock.patch.dict(os.environ, {"FRONT_WIKI_LANG_HOOK": "off", "FRONT_WIKI_REPORT_HOOK": "off"}), redirect_stdout(out):
                 self.assertEqual(hook_prompt.main(), 0)
             self.assertEqual(out.getvalue(), "")
             out = io.StringIO()
@@ -232,8 +234,8 @@ class PersonaLineTest(unittest.TestCase):
         first = run("m-1")
         self.assertTrue(first.startswith(hook_prompt.LANGUAGE))
         self.assertIn("persona/persona.md", first)
-        self.assertEqual(run("m-1"), hook_prompt.LANGUAGE)
-        self.assertEqual(run("m-2", {"FRONT_WIKI_PERSONA_HOOK": "off"}), hook_prompt.LANGUAGE)
+        self.assertEqual(run("m-1"), ALWAYS)
+        self.assertEqual(run("m-2", {"FRONT_WIKI_PERSONA_HOOK": "off"}), ALWAYS)
 
 
 class ResearchLineTest(unittest.TestCase):

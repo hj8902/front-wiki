@@ -19,10 +19,6 @@ rows since the last message that is not a tool result.
 - its last paragraph is a question, not a go-ahead, and the turn looked at nothing: sent back
 - the turn changed files or wrapped up work, the answer is a report (REPORT_CHARS or longer) and
   its first three lines are not 결론 / 상태 / 할 일: sent back
-- a report already going back for its first three lines also has the paragraphs named that give the
-  reason first and reach the conclusion through a connective ("…있습니다. 그래서 …"). Alone this
-  sends nothing back: the first answer stays on screen, so the user read the whole report twice
-  (2026-12-29). Code, `>` quotes (drafts for other people) and quoted words are left out
 - the turn began with another session's report and the answer does not say what was and was not
   checked (none of MARKS): sent back
 - the prompt quotes a sentence back and questions it (`<sentence> > <question>`) and the turn
@@ -35,7 +31,10 @@ rows since the last message that is not a tool result.
 What it cannot tell, and does not try: whether what was read answers the question, whether the
 look was the right one (a folder listing that shows no link targets passes), whether a premise is
 the user's or one the answer added, whether a sentence carries one fact, whether a table or a
-diagram was the right form, whether a paragraph with no connective puts its reason first. A `Stop` check sends an answer back once; the rewrite is not checked.
+diagram was the right form, whether a paragraph puts its reason first.
+A `Stop` check sends an answer back once; the second answer is not checked. The first answer stays on screen, so every `Stop` reason asks only for what is missing or
+wrong, never for the whole answer again (2026-12-30: the user read the same report twice).
+`hook_prompt.py` states the report format before the answer is written, so this is the fallback.
 The hook never fails a session: any error lets the call through. `FRONT_WIKI_REPORT_HOOK=off`
 turns it off.
 """
@@ -63,27 +62,21 @@ _NOT_TYPED = re.compile(r"<(system-reminder|task-notification|side-sessions-even
 _QUOTED_BACK = re.compile(r"^[^>\n]{12,}[.다요음됨]\s*>{1,2}\s*[^>\s][^>\n]*$", re.M)
 _SAID = re.compile(r'"[^"\n]*"|“[^”\n]*”|「[^」\n]*」')  # words quoted from someone, not a claim
 _ABSENT = re.compile(r"(?:에|에는|에도|에서는)\s?없(?:습니다|음|다|어요)|어디에도\s?없|에만\s?(?:있|남)|\|\s*없음")
-_QUOTE_LINE = re.compile(r"^[ \t]*>.*$", re.M)
-_CODE = re.compile(r"`[^`\n]*`")
-# A blank line, or a line that starts a list item, a heading, a table row or a "**label" line.
-_PARAGRAPH = re.compile(r"\n[ \t]*\n|\n(?=[ \t]*(?:[-*+] |\d+[.)] |#|\||\*\*))")
-_REASON_FIRST = re.compile(r"[.!?][)\]*_]*\s+[*_]*(?:그래서|따라서|그러므로|그러니까?)[*_]*[\s,]")
 
+ONLY_NEW = "앞 답은 화면에 남아 있으므로 본문을 되풀이하지 않는다."
 R_ASK = ("이 턴에 아무것도 읽지 않고 묻고 있다. 사실·동작은 코드·파일·스레드에서 먼저 확인하고, "
          "거기서 답이 안 나오는 것만 묻는다. 확인한 뒤 다시 묻는다. "
-         "진행 승인(\"…할까요?\")만 묻는 것이면 질문을 그 형태로 쓴다.")
-R_HEADS = ("작업을 한 턴의 보고인데 첫 세 줄이 결론·상태·할 일이 아니다. 답을 "
-           "`**결론:** …` / `**상태:** …` / `**할 일:** …` 세 줄로 시작해 다시 쓴다.")
-R_ORDER = ("사유를 먼저 쓰고 \"그래서·따라서\"로 결론을 낸 문단이 있다. 결론을 문단 맨 앞으로 옮기고 사유를 "
-           "뒤에 붙여(\"…합니다. …이기 때문입니다.\") 답 전체를 다시 쓴다. 접속어만 지우지 않는다. 걸린 문단: ")
+         "진행 승인(\"…할까요?\")만 묻는 것이면 질문을 그 형태로 쓴다. " + ONLY_NEW)
+R_HEADS = ("작업을 한 턴의 보고인데 첫 세 줄이 결론·상태·할 일이 아니다. "
+           "`**결론:** …` / `**상태:** …` / `**할 일:** …` 세 줄만 쓴다. " + ONLY_NEW)
 R_QUOTED = ("사용자가 내 문장을 인용해 되묻고 있는데 이 턴에 아무것도 열어 보지 않았다. 인용된 문장은 "
             "\"그 말이 이상하다\"는 신호다. 그 문장의 근거(파일·코드·기록)를 다시 열어 확인하고, 내가 덧붙인 "
-            "전제가 있는지 본 뒤 다시 답한다.")
+            "전제가 있는지 본 뒤 달라진 답만 쓴다. " + ONLY_NEW)
 R_ABSENT = ("답이 무엇이 없다거나 한 곳에만 있다고 단정하는데 이 턴에 아무것도 열어 보지 않았다. 그 자리를 "
-            "직접 열어(연결 파일이면 가리키는 곳까지) 확인한 뒤 다시 쓴다.")
+            "직접 열어(연결 파일이면 가리키는 곳까지) 확인한 뒤 결과만 쓴다. " + ONLY_NEW)
 R_SESSION = ("이 턴은 다른 세션의 보고로 시작했는데, 답에 무엇을 직접 확인했고 무엇이 세션 보고인지가 "
              "없다. 확인할 수 있는 것은 확인하고, \"제가 확인한 것\"과 \"세션 보고이고 제가 확인하지 "
-             "않은 것\"을 갈라 다시 쓴다.")
+             "않은 것\"을 갈라 그 부분만 쓴다. " + ONLY_NEW)
 
 
 def _rows(transcript_path: str) -> list:
@@ -163,13 +156,6 @@ def has_heads(text: str) -> bool:
     return len(lines) == 3 and all(line.startswith(head) for line, head in zip(lines, HEADS))
 
 
-def reason_first(text: str) -> List[str]:
-    """The paragraphs and list items that reach their conclusion through a connective."""
-    text = _QUOTE_LINE.sub("", _FENCE.sub("", text))
-    return [" ".join(p.split()) for p in _PARAGRAPH.split(text)
-            if _REASON_FIRST.search(_SAID.sub("", _CODE.sub("", p)))]
-
-
 def quoted_back(prompt: str) -> bool:
     """The user typed `<a sentence of mine> > <a question about it>`."""
     typed = _FENCE.sub("", _NOT_TYPED.sub("", prompt))
@@ -201,10 +187,7 @@ def check_answer(text: str, seen: dict) -> Optional[str]:
     if (not any(name in CHANGES for name in tools) or len(_FENCE.sub("", text)) < REPORT_CHARS
             or has_heads(text)):
         return None
-    late = reason_first(text)
-    if not late:
-        return R_HEADS
-    return f"{R_HEADS} {R_ORDER}" + " / ".join(f"「{p[:60]}…」" for p in late[:5])
+    return R_HEADS
 
 
 def decide(event: dict) -> Optional[dict]:

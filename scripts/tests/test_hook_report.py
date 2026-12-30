@@ -128,30 +128,10 @@ class ReportHookTest(unittest.TestCase):
         self._write(user("표시는 어떻게 해?"), say('판정에 "아직 main에 없음" 표시를 둡니다.'))
         self.assertIsNone(self._stop())
 
-    def test_a_paragraph_that_reaches_its_conclusion_through_its_reason_is_found(self):
-        for body in ("주소만 바꾸면 이력이 올라갑니다. 그 이력이 문제입니다. 그래서 이렇게 바꿉니다.",
-                     "- 첫 칸입니다.\n- **제목:** 명령이 못 바꿉니다. 따라서 직접 고쳤습니다.",
-                     "명령이 못 바꿉니다.\n그러니 직접 고쳤습니다.",
-                     "이력이 있습니다(옛것). **그러므로** 새로 만듭니다."):
-            self.assertEqual(len(hr.reason_first(body)), 1, body)
-        for fine in ("새로 만듭니다. 옛 이력이 올라갈 수 있기 때문입니다.",
-                     "그래서 새로 만듭니다.",
-                     "> 서버 값을 셉니다. 그래서 화면도 3분이에요.",
-                     "```\n없습니다. 그래서 만듭니다.\n```",
-                     '문서에 "없습니다. 그래서 만듭니다."라고 적혀 있습니다.',
-                     "첫 문단입니다.\n\n그래서 다음 문단입니다."):
-            self.assertEqual(hr.reason_first(fine), [], fine)
-
-    def test_sentence_order_alone_does_not_send_a_report_back(self):
-        self._write(user("고쳐줘"), tool("Edit"), result(), say(REPORT + "\n\n값이 없습니다. 그래서 만듭니다."))
-        self.assertIsNone(self._stop())
-
-    def test_the_one_send_back_names_every_paragraph_and_both_faults(self):
-        body = "하나가 없습니다. 그래서 만듭니다.\n\n둘이 없습니다. 따라서 지웁니다.\n\n" + "본문입니다. " * 60
-        self._write(user("고쳐줘"), tool("Edit"), result(), say("고쳤습니다.\n\n" + body))
-        reason = self._stop()["reason"]
-        for part in ("첫 세 줄이", "하나가 없습니다", "둘이 없습니다"):
-            self.assertIn(part, reason)
+    def test_the_second_answer_is_never_the_whole_answer_again(self):
+        for reason in (hr.R_ASK, hr.R_HEADS, hr.R_QUOTED, hr.R_ABSENT, hr.R_SESSION):
+            self.assertIn(hr.ONLY_NEW, reason)
+            self.assertNotIn("다시 쓴다", reason)
 
     def test_subagents_and_broken_input_pass(self):
         self._write(user("질문"), say("어느 브랜치인가요?"))
