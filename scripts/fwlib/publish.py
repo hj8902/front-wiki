@@ -34,7 +34,7 @@ import subprocess
 from pathlib import Path
 from typing import Dict, List, Optional
 
-from fwlib import candidates, frontmatter, projects
+from fwlib import candidates, copied, frontmatter, projects
 
 ASKED_FILE = "review-asked.json"
 WIKI_DIRS = ("wiki",)
@@ -168,12 +168,12 @@ def targets(repo_dir: Path, projects_dir: Optional[Path] = None,
     """The wiki repo (on its owner's machine) and every project that has a `deploy_root`, each with what is left."""
     repo_dir = Path(repo_dir)
     out = []
-    local_dir = Path(local_dir) if local_dir else repo_dir / "_local"
+    local_dir = Path(local_dir) if local_dir else copied.state_dir(repo_dir)
     owner = candidates.is_owner(local_dir)
     wiki = _target("front-wiki", repo_dir, list(WIKI_DIRS)) if owner else None
     if wiki:
         out.append(wiki)
-    projects_dir = Path(projects_dir) if projects_dir else repo_dir / "projects"
+    projects_dir = Path(projects_dir) if projects_dir else copied.projects_dir(repo_dir)
     for index in sorted(projects_dir.glob("*/index.md")) if projects_dir.is_dir() else []:
         try:
             meta = frontmatter.parse(index.read_text(encoding="utf-8"))[0]
@@ -198,8 +198,8 @@ def targets(repo_dir: Path, projects_dir: Optional[Path] = None,
                                 skills_dir or SKILLS_DIR)
             if wrong:
                 found["issues"].append(wrong)
-            if not owner:  # the long-lived branch stays on this machine; only the ticket branch is pushed
-                found["issues"] = [i for i in found["issues"] if not i.startswith("원격에 ")]
+            if not owner:  # the long-lived branch stays on this machine, and the next digest brings it up to main
+                found["issues"] = [i for i in found["issues"] if not i.startswith("원격에 ") and "머지됨" not in i]
             both = conflicts(local_dir, index.parent.name)
             if both:
                 found["issues"].append("main도 바꾼 쪽 %d개를 먼저 합쳐 승인한다(%s)" % (len(both), ", ".join(both)))
@@ -230,7 +230,8 @@ def lines(repo_dir: Path, local_dir: Optional[Path] = None,
           projects_dir: Optional[Path] = None, skills_dir: Optional[Path] = None) -> List[str]:
     """What is waiting after the digest, in the words the session is to act on."""
     repo_dir = Path(repo_dir)
-    local_dir = Path(local_dir) if local_dir else repo_dir / "_local"
+    local_dir = Path(local_dir) if local_dir else copied.state_dir(repo_dir)
+    skill = "/context-digest" if copied.app_of(repo_dir) else "/wiki-publish"
     out = []
     new = unasked(local_dir)
     if new:
@@ -238,6 +239,6 @@ def lines(repo_dir: Path, local_dir: Optional[Path] = None,
                    "물은 뒤 `publish.py asked`" % (len(review_ids(local_dir)), len(new)))
     left = unpublished(repo_dir, projects_dir, skills_dir, local_dir)
     if left:
-        out.append("- 승인했지만 올리지 않은 것: %s → `/wiki-publish` (묻지 않고 커밋·푸시·PR까지)"
-                   % " · ".join(_left(t) for t in left))
+        out.append("- 승인했지만 올리지 않은 것: %s → `%s` (묻지 않고 커밋·푸시·PR까지)"
+                   % (" · ".join(_left(t) for t in left), skill))
     return out

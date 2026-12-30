@@ -213,14 +213,20 @@ PIPELINE_PROJECT = ("프로젝트 지식 대기열 (이 컴퓨터는 위키 주�
                     "PR로 올린다. front-wiki에는 커밋하지 않는다.")
 
 
+PIPELINE_COPY = ("프로젝트 지식 대기열: 끝난 작업에서 배운 것을 이 프로젝트의 문서(`docs/ai-context/`)에 쌓는 일이 "
+                 "남아 있다. 이 턴의 요청을 마친 뒤, 턴을 끝내기 전에 처리한다. 승인은 사용자에게 번호 목록으로 묻고, "
+                 "승인한 것은 묻지 않고 PR로 올린다. 사용자가 나중에 하겠다고 했으면 이 대화에서 다시 꺼내지 않는다.")
+
+
 def pipeline_lines(cwd: str, repo_dir: Path = REPO_DIR) -> str:
     """What waits for a tally, a digest, an approval or a push, for a session whose folder is front-wiki itself
-    (the session that owns the tally). On the owner's machine a work session in a company repo never
+    (the session that owns the tally). In a project's copy: for a session of that repository. On the owner's machine a work session in a company repo never
     sees it; on any other machine nobody opens front-wiki, so a project's session gets it."""
-    if copied.app_of(repo_dir):  # a project's copy: pages are gathered and approved in front-wiki only
-        return ""
     here = os.path.realpath(cwd) if cwd else ""
     from fwlib import candidates, pipeline, publish
+    if copied.app_of(repo_dir):
+        waiting = pipeline.lines(copied.state_dir(repo_dir), "/context-digest") + publish.lines(Path(repo_dir))
+        return "\n".join([PIPELINE_COPY] + waiting) if waiting else ""
     try:
         owner = candidates.is_owner(Path(repo_dir) / "_local")
     except ValueError as error:
@@ -245,6 +251,11 @@ def main() -> int:
     except Exception as e:  # noqa: BLE001
         print("front-wiki hook: %s" % e, file=sys.stderr)
         return 0
+    if copied.app_of(REPO_DIR):
+        try:
+            copied.started(REPO_DIR)  # what is said from here on may be gathered
+        except OSError:
+            pass
     if os.environ.get("FRONT_WIKI_PERSONA_HOOK", "").lower() != "off":
         try:
             persona = persona_line(str(data.get("session_id") or ""), cwd,

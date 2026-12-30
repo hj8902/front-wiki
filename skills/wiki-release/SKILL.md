@@ -20,10 +20,11 @@ description: 사용자가 /wiki-release를 입력하거나 "프로젝트에 위�
 |---|---|
 | `.claude/docs/fw/` | 승인된 위키 전부, `persona/`, 훅과 검색 도구. 통째로 이 스킬의 것이라 목록에 없는 파일은 지운다 |
 | `.claude/agents/code-reviewer.md`, `.claude/skills/context-review/` | 푸시 전 리뷰 |
+| `.claude/skills/context-digest/` | 끝난 작업에서 그 프로젝트의 지식을 뽑아 승인받고 PR로 올리는 스킬 |
 | `.claude/rules/fw-common.md` | 모든 작업에 적용하는 규칙 |
 | `.claude/settings.json` | 훅 등록만 더한다. 그 밖의 설정은 그대로 둔다 |
 
-지식 후보 추출·승인·배포·집계·설치 도구와 `_local/`은 들어가지 않는다. 프로젝트 지식(`docs/ai-context/`)은 `/wiki-publish`가 따로 올린다.
+위키를 고치는 도구, 시험 집계, Slack 가져오기, 설치 도구와 `_local/`은 들어가지 않는다. 프로젝트 지식(`docs/ai-context/`)은 이 컴퓨터에서는 `/wiki-publish`가, 다른 사람 컴퓨터에서는 사본의 `/context-digest`가 따로 올린다.
 
 ## 절차
 

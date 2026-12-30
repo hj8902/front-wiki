@@ -137,12 +137,13 @@ python3 -I scripts/run_tests.py
 python3 -I scripts/release.py <앱 폴더> [--apply]
 ```
 
-- 들어가는 것: 승인된 위키 전부, `persona/`, 훅 6개, 검색(`ask.py`), 플러그인 설치(`plugins.py`), `code-reviewer`, `context-review`, 전역 규칙 줄(`.claude/rules/fw-common.md`). 목록은 `scripts/fwlib/release.py`에 있다.
-- 들어가지 않는 것: 추출·승인·배포·집계·설치 도구, `_local/`.
+- 들어가는 것: 승인된 위키 전부, `persona/`, 훅 6개, 검색(`ask.py`), 플러그인 설치(`plugins.py`), `code-reviewer`, `context-review`, 전역 규칙 줄(`.claude/rules/fw-common.md`. 특정 파일에만 적용하는 위키 규칙도 여기에 한 줄로 들어간다), 그 프로젝트의 지식을 쌓는 `context-digest`와 그 명령들. 목록은 `scripts/fwlib/release.py`에 있다.
+- 들어가지 않는 것: 위키를 고치는 스킬, 시험 집계, Slack 가져오기, 설치 도구, `_local/`.
 - 자리: `<앱>/.claude/docs/fw/`(이 저장소와 같은 폴더 모양). 만든 버전은 `COPY.json`에 커밋으로 적힌다. 훅은 `<앱>/.claude/settings.json`에 더하고 있던 설정은 남긴다.
 - 적용 범위: Claude Code는 훅 설정을 대화를 시작한 폴더에서만 읽는다. 앱 폴더에서 대화를 열어야 훅이 돈다.
-- 사본에서 달라지는 것(`scripts/fwlib/copied.py`): 프로젝트 쪽은 그 앱의 `docs/ai-context/`에서 읽는다. 리뷰 기록은 그 레포의 `.git/front-wiki/`에 둔다. 집계 대기열은 나오지 않는다. 사본의 파일은 훅이 손 편집을 막는다.
-- 이 저장소를 연결해 둔 컴퓨터에서는 `~/.claude/settings.json`의 훅이 돌고, 같은 이름의 사본 훅은 아무것도 하지 않는다.
+- 사본에서 달라지는 것(`scripts/fwlib/copied.py`): 프로젝트 쪽은 그 앱의 `docs/ai-context/`에서 읽는다. 리뷰 기록은 그 레포의 `.git/front-wiki/`에 둔다. 사본의 파일은 훅이 손 편집을 막는다.
+- 프로젝트 지식 집계: 위 표의 「그 밖의 컴퓨터」와 같은 규칙으로 돈다. 기록(원문·묶음·대기열)은 그 레포의 `.git/front-wiki/`에 두고, 읽는 대화는 그 프로젝트에서 사본을 처음 쓴 뒤의 것뿐이다. 작업 스킬의 `done`이 대기열에 올리면 그 레포의 대화에 안내가 붙고, `/context-digest`가 정제·승인·PR까지 한다. 위키와 `~/.claude/`에는 쓰지 않는다.
+- 이 저장소를 연결해 둔 컴퓨터에서는 `~/.claude/settings.json`의 훅이 돌고, 같은 이름의 사본 훅은 아무것도 하지 않는다. 사본의 집계 명령은 이 저장소의 같은 명령으로 넘어간다.
 
 ## 다른 컴퓨터에 연결하기 (`scripts/setup_machine.sh`)
 

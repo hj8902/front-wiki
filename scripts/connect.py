@@ -2,6 +2,7 @@
 """Connect this machine to the projects whose repositories are checked out here.
 
     python3 -I scripts/connect.py --repos DIR [--apply]
+    python3 -I scripts/connect.py [--apply]                # in a project's copy: its own repository
 
 A project is an app folder with `.claude/fw-project.json` on its repository's main branch. For each
 one that this machine does not know yet:
@@ -26,7 +27,7 @@ from pathlib import Path
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import sync as sync_cli  # noqa: E402
-from fwlib import frontmatter, incoming, projects, sync  # noqa: E402
+from fwlib import copied, frontmatter, incoming, projects, sync  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 BRANCH = incoming.BRANCH
@@ -62,7 +63,7 @@ def connect(repo: Path, project: projects.Project, projects_dir: Path, local_dir
         if not there:
             raise ValueError("deploy_root is gone: %s" % meta["deploy_root"])
         return "ok       %s -> %s" % (project.key, meta["deploy_root"])
-    rel = Path(os.path.relpath(str(project.folder), str(repo)))
+    rel = Path(projects.prefix_of(project.folder) or ".")
     if not apply:
         return "connect  %s -> %s" % (project.key, repo / WORKTREE / rel)
     root = Path(os.path.normpath(str(ensure_worktree(repo) / rel)))
@@ -86,14 +87,21 @@ def connect(repo: Path, project: projects.Project, projects_dir: Path, local_dir
 
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--repos", type=Path, required=True)
+    parser.add_argument("--repos", type=Path)
     parser.add_argument("--apply", action="store_true")
-    parser.add_argument("--projects-dir", type=Path, default=ROOT / "projects")
-    parser.add_argument("--local-dir", type=Path, default=ROOT / "_local")
+    parser.add_argument("--projects-dir", type=Path, default=copied.projects_dir(ROOT))
+    parser.add_argument("--local-dir", type=Path, default=copied.state_dir(ROOT))
     args = parser.parse_args(argv)
     code, seen = 0, False
-    for repo in projects.repositories(args.repos.expanduser().resolve()):
-        for project in projects.inside(repo):
+    app = copied.app_of(ROOT)
+    if args.repos is None and app is None:
+        parser.error("--repos is required")
+    if args.repos is None:  # the project file of the copy: the main checkout may be on an older branch
+        listed = [(copied.checkout_of(ROOT), [projects.load(app / projects.CONFIG)])]
+    else:
+        listed = [(repo, projects.inside(repo)) for repo in projects.repositories(args.repos.expanduser().resolve())]
+    for repo, found in listed:
+        for project in found:
             seen = True
             try:
                 print(connect(repo, project, args.projects_dir, args.local_dir, args.apply))
@@ -106,4 +114,5 @@ def main(argv=None) -> int:
 
 
 if __name__ == "__main__":
+    copied.hand_over(__file__)
     sys.exit(main())

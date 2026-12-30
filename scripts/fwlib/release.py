@@ -2,15 +2,16 @@
 
 Everyone who works on a project uses the copy in the project's repository; only the wiki owner
 changes front-wiki and releases a new version. So the copy holds everything a work session reads or
-runs (all approved wiki pages, the persona, the hooks, the reviewer, the search) and nothing that
-gathers, approves or deploys pages.
+runs (all approved wiki pages, the persona, the hooks, the reviewer, the search) and the commands
+that gather, approve and write the pages of that one project (`/context-digest`). Nothing in it
+changes the wiki, tallies sessions or sets up a machine.
 
 Under the app folder:
 
     .claude/docs/fw/                         this repository's layout: wiki/ persona/ scripts/
     .claude/docs/fw/COPY.json                the front-wiki commit it was made from
     .claude/agents/code-reviewer.md
-    .claude/skills/context-review/SKILL.md
+    .claude/skills/{context-review,context-digest}/SKILL.md
     .claude/rules/fw-common.md               the lines that go to `~/.claude/CLAUDE.md` on the owner's machine
     .claude/settings.json                    our hooks added; everything else in it is kept
 
@@ -23,13 +24,17 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Dict, List, Optional
 
-from fwlib import copied, frontmatter, sync
+from fwlib import copied, frontmatter, summary, sync
 
 SCRIPTS = ("ask.py", "plugins.py", "hook_prompt.py", "hook_language.py", "hook_guard.py", "hook_push.py",
-           "hook_review.py", "hook_report.py")
-MODULES = ("__init__.py", "ask.py", "copied.py", "frontmatter.py", "projects.py", "repo.py", "summary.py")
+           "hook_review.py", "hook_report.py",
+           "pipeline.py", "extract.py", "import_memory.py", "candidates.py", "sync.py", "connect.py", "publish.py")
+MODULES = ("__init__.py", "adopt.py", "approve.py", "ask.py", "candidates.py", "context.py", "copied.py", "deploy.py",
+           "docs.py", "frontmatter.py", "incoming.py", "leaks.py", "pages.py", "pipeline.py", "projects.py",
+           "publish.py", "rawout.py", "records.py", "rename.py", "repo.py", "report.py", "sessions.py", "signals.py",
+           "similar.py", "state.py", "summary.py", "sync.py", "topics.py", "verify.py")
 AGENTS = ("code-reviewer.md",)
-SKILLS = ("context-review",)
+SKILLS = ("context-review", "context-digest")
 SOURCES = ("wiki", "persona", "scripts", "agents", "skills")  # what a released version is made of
 SETTINGS = Path(".claude") / "settings.json"
 COMMON = Path(".claude") / "rules" / "fw-common.md"
@@ -50,7 +55,7 @@ README = """# 업무 절차와 공통 지식의 사본
 
 - `persona/`: AI가 업무를 맡을 때 따르는 절차
 - `wiki/`: 공통 판단·디자인·구현 지식 ([목차](wiki/index.md))
-- `scripts/`: 지식 검색과 훅
+- `scripts/`: 지식 검색, 훅, 프로젝트 지식 집계(`/context-digest`)
 
 따로 설치할 것은 없습니다. 이 앱 폴더에서 Claude Code를 열면 적용됩니다. 만든 버전은 `COPY.json`에 있습니다.
 """
@@ -89,11 +94,17 @@ def merged_settings(current: Optional[str]) -> str:
 
 
 def common_rules(wiki_dir: Path) -> str:
-    """The always-on lines, as a rules file: people who use the copy have no global block."""
+    """The always-on lines, as a rules file: people who use the copy have no global block.
+
+    A page for certain files is one line here too, not a rules file of its own: its globs are about
+    the repository root, and a rules file in the app folder never matches a file above that folder."""
     ask = ("설계·판단·질문 전에 이 앱 폴더에서 `python3 -I %s/scripts/ask.py \"<질문>\"`를 돌려 상위 쪽을 연다 "
            "(주제별 목차: `%s/wiki/index.md`)." % (copied.PLACE.as_posix(), copied.PLACE.as_posix()))
     lines = [ask] + [sync._page_line(slug, meta, body) for slug, _rel, meta, body in sync._wiki_pages(wiki_dir)
                      if meta.get("status") == "approved" and meta.get("always")]
+    lines += ["`%s` 파일을 고칠 때: %s" % ("`, `".join(sync._paths(meta)), summary.summary(body, 200))
+              for _slug, _rel, meta, body in sync._wiki_pages(wiki_dir)
+              if meta.get("status") == "approved" and sync._paths(meta) and not meta.get("always")]
     return "# 모든 작업에 적용하는 규칙\n\n" + "\n".join("- " + line for line in lines) + "\n"
 
 

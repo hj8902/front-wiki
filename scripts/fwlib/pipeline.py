@@ -149,16 +149,17 @@ def pending(local_dir: Path) -> Dict[str, List[dict]]:
             "tallied": [e for e in entries if stage(e) == "tallied"]}
 
 
-def lines(local_dir: Path) -> List[str]:
-    """What is waiting, one line per entry, in the words the session is to act on."""
+def lines(local_dir: Path, skill: str = "/wiki-digest") -> List[str]:
+    """What is waiting, one line per entry, in the words the session is to act on. `skill` digests
+    on a machine that is not the owner's."""
     try:
         waiting = pending(local_dir)
     except (OSError, ValueError):
         return []
     out = []
     if not candidates.is_owner(local_dir):
-        return ["- %s · %s: 정제 전 → `/wiki-digest` 뒤 `pipeline.py digested`%s" % (
-            e["id"], e["title"], "" if e.get("on_main") is not False else " (main 미반영: unshipped)")
+        return ["- %s · %s: 정제 전 → `%s` 뒤 `pipeline.py digested`%s" % (
+            e["id"], e["title"], skill, "" if e.get("on_main") is not False else " (main 미반영: unshipped)")
             for e in waiting["done"] + waiting["tallied"]]
     for entry in waiting["done"]:
         note = "" if entry.get("on_main") is not False else " (main 미반영: 프로젝트 사실에 unshipped)"

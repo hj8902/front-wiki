@@ -18,7 +18,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from fwlib import sync, verify  # noqa: E402
+from fwlib import copied, sync, verify  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -26,8 +26,8 @@ ROOT = Path(__file__).resolve().parent.parent
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--key", required=True)
-    parser.add_argument("--projects-dir", type=Path, default=ROOT / "projects")
-    parser.add_argument("--local-dir", type=Path, default=ROOT / "_local")
+    parser.add_argument("--projects-dir", type=Path, default=copied.projects_dir(ROOT))
+    parser.add_argument("--local-dir", type=Path, default=copied.state_dir(ROOT))
     parser.add_argument("--ref", default=verify.DEFAULT_REF)
     parser.add_argument("--fetch", action="store_true")
     parser.add_argument("--mark", nargs="+", metavar="SLUG")
@@ -59,4 +59,5 @@ def main(argv=None) -> int:
 
 
 if __name__ == "__main__":
+    copied.hand_over(__file__)
     sys.exit(main())

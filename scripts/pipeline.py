@@ -6,6 +6,9 @@
     python3 -I scripts/pipeline.py digested      # runs extraction, refuses while sections are unjudged
     python3 -I scripts/pipeline.py status
 
+In a project's copy the queue is in the repository's `.git/front-wiki/`; on a machine that uses a
+front-wiki checkout the copy hands the command over to it.
+
 `add` is the last step of a work skill's `done` (the ticket key is the id). `tallied` is the last
 step of `/gap-tally`, `digested` the last step of `/wiki-digest`. Each refuses until the step
 before it left its mark. `hook_prompt.py` shows what is waiting on every prompt of a session
@@ -20,7 +23,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from fwlib import pipeline  # noqa: E402
+from fwlib import copied, pipeline  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -34,7 +37,7 @@ def _extract(local_dir: Path) -> None:
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     common = argparse.ArgumentParser(add_help=False)
-    common.add_argument("--local-dir", type=Path, default=ROOT / "_local")
+    common.add_argument("--local-dir", type=Path, default=copied.state_dir(ROOT))
     sub = parser.add_subparsers(dest="command", required=True)
     p = sub.add_parser("add", parents=[common])
     p.add_argument("id")
@@ -72,4 +75,5 @@ def main(argv=None) -> int:
 
 
 if __name__ == "__main__":
+    copied.hand_over(__file__)
     sys.exit(main())

@@ -69,7 +69,7 @@ class ReleaseTest(unittest.TestCase):
         self.assertEqual(len(list((fw / "wiki").glob("*/*.md"))), len(approved))
         self.assertTrue((fw / "persona" / "persona.md").is_file())
         names = {p.name for p in (fw / "scripts").rglob("*.py")}
-        self.assertFalse(names & {"setup_machine.sh", "update.py", "candidates.py", "sync.py", "pipeline.py", "publish.py"})
+        self.assertFalse(names & {"setup_machine.sh", "update.py", "release.py", "tally_turns.py", "import_slack.py"})
 
     def test_second_run_changes_nothing_and_strays_go(self):
         self.put()
@@ -158,6 +158,136 @@ class ReleaseTest(unittest.TestCase):
         self.git("worktree", "add", "-q", "-b", "key-1", str(other))
         self.assertEqual(os.path.realpath(copied.state_dir(other / "apps" / "shop" / copied.PLACE)),
                          os.path.realpath(copied.state_dir(self.app / copied.PLACE)))
+
+
+class CopyDigestTest(unittest.TestCase):
+    """A person who never had front-wiki: a finished ticket becomes a page of the project."""
+
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        base = Path(os.path.realpath(self.temp.name))
+        self.home, self.repo = base / "home", base / "work" / "front"
+        remote = base / "remote.git"
+        self.home.mkdir()
+        self.repo.mkdir(parents=True)
+        self.app = self.repo / "apps" / "shop"
+        subprocess.run(["git", "init", "-q", "--bare", "-b", "main", str(remote)], check=True)
+        self.git("init", "-q", "-b", "main")
+        for name, value in (("user.name", "t"), ("user.email", "t@example.com"), ("commit.gpgsign", "false")):
+            self.git("config", name, value)
+        self.git("remote", "add", "origin", str(remote))
+        (self.app / ".claude").mkdir(parents=True)
+        (self.app / ".claude" / "fw-project.json").write_text(json.dumps(
+            {"key": "acme-shop", "memory_dirs": ["-front-apps-shop"]}))
+        doc = self.app / "docs" / "ai-context" / "fact" / "cancel-button.md"
+        doc.parent.mkdir(parents=True)
+        doc.write_text(PAGE, encoding="utf-8")
+        release.release(ROOT, self.app, VERSION, True)
+        self.git("add", "-A")
+        self.git("commit", "-qm", "first")
+        self.git("push", "-q", "-u", "origin", "main")
+        self.records = self.repo / ".git" / "front-wiki"
+
+    def git(self, *args, cwd=None):
+        return subprocess.run(["git", "-C", str(cwd or self.repo)] + list(args), check=True, capture_output=True, text=True).stdout
+
+    def run_(self, script, *args, stdin="", code=0):
+        done = subprocess.run([sys.executable, "-I", str(copied.PLACE / "scripts" / script)] + list(args), input=stdin,
+                              cwd=str(self.app), capture_output=True, text=True,
+                              env={"PATH": os.environ["PATH"], "HOME": str(self.home), "TMPDIR": str(self.home)})
+        self.assertEqual(done.returncode, code, done.stdout + done.stderr)
+        return done.stdout + done.stderr
+
+    def prompt(self, text="다음"):
+        out = self.run_("hook_prompt.py", stdin=json.dumps({"prompt": text, "cwd": str(self.app), "session_id": "s1"}))
+        return json.loads(out)["hookSpecificOutput"]["additionalContext"]
+
+    def say(self, name, cwd, text, when):
+        folder = self.home / ".claude" / "projects" / re.sub(r"[^A-Za-z0-9]", "-", str(cwd))
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / (name + ".jsonl")).write_text(json.dumps(
+            {"type": "user", "uuid": "%s-0000-0000" % name, "parentUuid": None, "sessionId": name, "timestamp": when,
+             "cwd": str(cwd), "message": {"role": "user", "content": text}}, ensure_ascii=False) + "\n", encoding="utf-8")
+
+    def test_from_done_to_a_page(self):
+        other = self.repo.parent / "secret"
+        other.mkdir()
+        subprocess.run(["git", "init", "-q", str(other)], check=True)
+        rule = "그건 아니지. 쿠폰 할인 금액은 서버 값을 그대로 보여줘야 해. 화면에서 다시 계산하지 말고, 반올림이 다르기 때문이야. 기억해"
+        self.say("aaaaaaa1", self.app, "예전 " + rule, "2020-01-01T00:00:00.000Z")
+        self.assertNotIn("대기열", self.prompt())
+        self.say("aaaaaaa2", self.app, rule, "2099-01-01T00:00:00.000Z")
+        self.say("aaaaaaa3", other, "다른 회사 " + rule, "2099-01-01T00:00:00.000Z")
+
+        self.run_("pipeline.py", "add", "KEY-1", "--title", "쿠폰", "--key", "acme-shop", "--main", "yes")
+        waiting = self.prompt()
+        self.assertIn("KEY-1", waiting)
+        self.assertIn("/context-digest", waiting)
+        self.assertNotIn("wiki-digest", waiting)
+
+        self.assertIn("connect  acme-shop", self.run_("connect.py", "--apply"))
+        self.run_("sync.py", "--key", "acme-shop", "--pull", "--apply")
+        self.assertIn("new=1 ", self.run_("extract.py"))
+        self.run_("import_memory.py")
+        raw = "".join(p.read_text(encoding="utf-8") for p in (self.records / "raw").rglob("*.md"))
+        self.assertNotIn("예전", raw)
+        self.assertNotIn("다른 회사", raw)
+
+        self.assertIn("cancel-button", self.run_("candidates.py", "report", "--topics"))
+        listed = self.run_("candidates.py", "report", "--undigested")
+        item = {"match": None, "layer": "projects", "type": "rule", "key": "acme-shop", "title": "쿠폰 금액은 서버 값을 그대로 보인다",
+                "title_en": "coupon-amount-from-server", "topic": "결제", "proposed": "서버 값을 보인다. 반올림이 다르기 때문이다",
+                "scope": {"paths": [], "tasks": []}, "always": False, "pre_read": False, "meta": False, "managed_by": None, "line": None}
+        wiki = dict(item, layer="wiki", type="judgment", key=None, title="일반", title_en="general-thing")
+        self.run_("candidates.py", "apply", stdin=json.dumps(
+            {"raw": re.search(r"raw: (\S+)", listed).group(1), "verdict": "knowledge", "items": [item, wiki]}, ensure_ascii=False))
+        found = [p.stem for p in (self.records / "candidates").glob("*.md")]
+        self.assertEqual(len(found), 1, found)  # the wiki item is dropped
+        self.assertIn("승인 대기 1개", self.prompt())
+
+        body = self.records / "bodies" / (found[0] + ".md")
+        body.parent.mkdir(exist_ok=True)
+        body.write_text("# 쿠폰 금액은 서버 값을 그대로 보인다\n\n## 요지\n쿠폰 할인 금액은 서버 값을 그대로 보인다.\n\n## 왜\n반올림이 다르다.\n\n"
+                        "## 적용\n- 화면에서 계산하지 않는다.\n", encoding="utf-8")
+        head = self.git("rev-parse", "origin/main").strip()
+        self.run_("candidates.py", "approve", found[0], "--body", str(body), "--checked", head)
+        tree = self.repo / ".claude" / "worktrees" / "ai-context" / "apps" / "shop"
+        self.assertTrue((tree / "docs" / "ai-context" / "rule" / "coupon-amount-from-server.md").is_file())
+        self.assertIn("쿠폰 금액은", (tree / "docs" / "ai-context" / "index.md").read_text(encoding="utf-8").replace("할인 ", ""))
+        self.assertEqual(self.git("status", "--porcelain"), "")  # the person's own checkout is not touched
+        self.assertFalse((self.home / ".claude" / "CLAUDE.md").exists())
+        self.assertFalse((self.home / ".claude" / "wiki").exists())
+        self.assertIn("digested 1", self.run_("pipeline.py", "digested"))
+        self.assertIn("올리지 않은 것", self.prompt())
+
+        self.git("add", "-A", cwd=tree)
+        self.git("commit", "-qm", "docs", cwd=tree)
+        self.git("push", "-q", "origin", "HEAD:refs/heads/key-1", cwd=tree)
+        self.run_("publish.py", "check")
+        self.assertNotIn("대기열", self.prompt())
+        self.git("push", "-q", "origin", "origin/key-1:refs/heads/main")
+        self.assertNotIn("conflict", self.run_("sync.py", "--key", "acme-shop", "--pull", "--apply"))
+        self.assertNotIn("대기열", self.prompt())
+
+    def test_a_copy_never_writes_the_persons_own_settings(self):
+        self.assertIn("--key", self.run_("sync.py", "--apply", code=2))
+        self.assertFalse((self.home / ".claude").exists())
+
+    def test_beside_a_front_wiki_checkout_the_command_goes_there(self):
+        checkout = self.home / "front-wiki"
+        for name in release.SCRIPTS:
+            (checkout / "scripts").mkdir(parents=True, exist_ok=True)
+            (checkout / "scripts" / name).write_text((ROOT / "scripts" / name).read_text(encoding="utf-8"), encoding="utf-8")
+        (checkout / "scripts" / "fwlib").mkdir()
+        for name in release.MODULES:
+            (checkout / "scripts" / "fwlib" / name).write_text((ROOT / "scripts" / "fwlib" / name).read_text(encoding="utf-8"), encoding="utf-8")
+        (self.home / ".claude").mkdir()
+        (self.home / ".claude" / "settings.json").write_text(json.dumps({"hooks": {"UserPromptSubmit": [{"hooks": [
+            {"type": "command", "command": "python3 -I %s/scripts/hook_prompt.py" % checkout}]}]}}))
+        self.run_("pipeline.py", "add", "KEY-2", "--title", "x")
+        self.assertTrue((checkout / "_local" / "pipeline.json").is_file())
+        self.assertFalse((self.records / "pipeline.json").exists())
 
 
 if __name__ == "__main__":

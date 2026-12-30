@@ -15,6 +15,7 @@ folder whose name ends with one of a project's `memory_dirs` (`.claude/fw-projec
 from __future__ import annotations
 
 import argparse
+import datetime
 import hashlib
 import os
 import re
@@ -27,7 +28,7 @@ from typing import Dict, List, Optional, Sequence, Tuple
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from extract import keys_for  # noqa: E402
-from fwlib import deploy, frontmatter, projects, rawout, repo  # noqa: E402
+from fwlib import copied, deploy, frontmatter, projects, rawout, repo  # noqa: E402
 from fwlib.rawout import RawCandidate  # noqa: E402
 from fwlib.state import State  # noqa: E402
 
@@ -196,10 +197,11 @@ def _import(paths: List[Path], copy_dir: Path, state: State, build) -> Tuple[int
 
 def run(projects_dir: Path, local_dir: Path, key_for_dir: Optional[Dict[str, str]] = None,
         known_dir: Optional[Path] = None, rules: Sequence[Tuple[Path, str]] = (),
-        keys: Optional[Sequence[str]] = None) -> Summary:
+        keys: Optional[Sequence[str]] = None, since: float = 0) -> Summary:
     """`key_for_dir` (memory folder suffix -> key) is read from the projects listed under
     `known_dir` when it is not given. `rules` is (folder of rule files, key) pairs.
-    `keys`: keep only the memory of these projects (None = everything); the rest is marked as seen."""
+    `keys`: keep only the memory of these projects (None = everything); the rest is marked as seen.
+    `since`: keep only files written from then on (a file time)."""
     projects_dir, local_dir = Path(projects_dir), Path(local_dir)
     state_path = local_dir / STATE_FILE
     raw_dir = local_dir / RAW_DIR
@@ -217,6 +219,7 @@ def run(projects_dir: Path, local_dir: Path, key_for_dir: Optional[Dict[str, str
             lambda p, m, d=dirname, k=key: _memory_cands(p, d, k, m, repos.get(k, "")))
         if keys is not None and key not in keys:
             cands = []
+        cands = [c for c in cands if Path(c.file).stat().st_mtime >= since]
         memory_files += files
         memory_sections += sum(rawout.append(raw_dir, cands, file_name="import-%s.md" % dirname).values())
     rules_files = 0
@@ -228,6 +231,7 @@ def run(projects_dir: Path, local_dir: Path, key_for_dir: Optional[Dict[str, str
                                lambda p, m, k=key: _rules_cands(p, m, k, repos.get(k, "")))
         if keys is not None and key not in keys:
             cands = []
+        cands = [c for c in cands if Path(c.file).stat().st_mtime >= since]
         rules_files += files
         rawout.append(raw_dir, cands, file_name="import-rules-%s.md" % key)
     state.save(state_path)
@@ -246,19 +250,29 @@ def main(argv=None) -> int:
     home = Path.home()
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--projects-dir", type=Path, default=home / ".claude" / "projects")
-    parser.add_argument("--local-dir", type=Path, default=REPO_DIR / "_local")
+    parser.add_argument("--local-dir", type=Path, default=copied.state_dir(REPO_DIR))
     parser.add_argument("--rules", type=_rules_arg, action="append", default=[], metavar="DIR=KEY",
                         help="a folder of rule files to import under KEY (repeatable; default: the "
                              "`.claude/rules` folders of the connected repositories)")
     parser.add_argument("--mark-seen", action="store_true",
                         help="keep nothing; count every memory file as seen")
     args = parser.parse_args(argv)
-    summary = run(args.projects_dir.expanduser(), args.local_dir.expanduser(),
-                  known_dir=REPO_DIR / "projects", rules=args.rules or rule_folders(REPO_DIR / "projects"),
-                  keys=keys_for(args.local_dir.expanduser(), args.mark_seen))
+    known, app, since = copied.projects_dir(REPO_DIR), copied.app_of(REPO_DIR), 0.0
+    mapping = None
+    if app is not None:
+        project = projects.load(app / projects.CONFIG)
+        mapping = dict(memory_keys(known)[0], **{suffix: project.key for suffix in project.memory_dirs})
+        since = datetime.datetime.strptime(copied.started(REPO_DIR), "%Y-%m-%dT%H:%M:%S.%fZ").replace(
+            tzinfo=datetime.timezone.utc).timestamp()
+    # In a copy the repository's rule files are left alone: a checkout writes them all anew.
+    rules = args.rules or ([] if app is not None else rule_folders(known))
+    summary = run(args.projects_dir.expanduser(), args.local_dir.expanduser(), key_for_dir=mapping,
+                  known_dir=known, rules=rules, keys=keys_for(args.local_dir.expanduser(), args.mark_seen),
+                  since=since)
     print(summary.line())
     return 0
 
 
 if __name__ == "__main__":
+    copied.hand_over(__file__)
     sys.exit(main())

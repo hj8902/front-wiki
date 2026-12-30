@@ -220,8 +220,8 @@ def stamp(event: dict, local_dir: Optional[str] = None) -> bool:
     scripts = os.path.dirname(os.path.abspath(__file__))
     if scripts not in sys.path:
         sys.path.insert(0, scripts)
-    from fwlib import pipeline
-    local = local_dir or os.path.join(os.path.dirname(scripts), "_local")
+    from fwlib import copied, pipeline
+    local = local_dir or str(copied.state_dir(os.path.dirname(scripts)))
     return pipeline.attach(local, str(event.get("session_id") or ""),
                            str(event["transcript_path"])) is not None
 

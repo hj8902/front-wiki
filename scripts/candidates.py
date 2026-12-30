@@ -26,7 +26,7 @@ from typing import List, Optional
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from fwlib import adopt, approve, ask, candidates, deploy, frontmatter, leaks, rename, report, sync, verify  # noqa: E402
+from fwlib import adopt, approve, ask, candidates, copied, deploy, frontmatter, leaks, rename, report, sync, verify  # noqa: E402
 from fwlib.deploy import LimitError  # noqa: E402
 from fwlib.state import State  # noqa: E402
 
@@ -36,9 +36,9 @@ STATE_FILE = "state.json"
 
 def _parser() -> argparse.ArgumentParser:
     common = argparse.ArgumentParser(add_help=False)
-    common.add_argument("--local-dir", type=Path, default=REPO_DIR / "_local")
+    common.add_argument("--local-dir", type=Path, default=copied.state_dir(REPO_DIR))
     common.add_argument("--wiki-dir", type=Path, default=REPO_DIR / "wiki")
-    common.add_argument("--projects-dir", type=Path, default=REPO_DIR / "projects")
+    common.add_argument("--projects-dir", type=Path, default=copied.projects_dir(REPO_DIR))
     common.add_argument("--claude-dir", type=Path, default=Path.home() / ".claude")
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     sub = parser.add_subparsers(dest="command", required=True)
@@ -139,6 +139,9 @@ def _approve(args) -> int:
     if cand.get("layer") == "wiki" and not candidates.is_owner(args.local_dir):
         raise ValueError("%s: a wiki page is approved on the owner's machine only (%s names the owner)"
                          % (args.id, args.local_dir / candidates.OWNER_FILE))
+    if cand.get("pre_read") and copied.app_of(REPO_DIR):
+        raise ValueError("%s: a pre_read page writes to this person's own ~/.claude/CLAUDE.md; from a project's "
+                         "copy only the repository is written. Give it `amend --paths` or make it a doc" % args.id)
     _check_rewritten(args, cand)
     if cand.get("layer") == "projects":
         _check_leaks(args, cand)
@@ -368,4 +371,5 @@ def main(argv: Optional[List[str]] = None) -> int:
 
 
 if __name__ == "__main__":
+    copied.hand_over(__file__)
     sys.exit(main())

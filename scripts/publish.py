@@ -16,7 +16,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from fwlib import candidates, publish  # noqa: E402
+from fwlib import candidates, copied, publish  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -31,7 +31,7 @@ def main(argv=None) -> int:
     for name in ("status", "asked", "check"):
         sub.add_parser(name, parents=[common])
     args = parser.parse_args(argv)
-    local_dir = args.local_dir or args.repo_dir / "_local"
+    local_dir = args.local_dir or copied.state_dir(args.repo_dir)
     if args.command == "asked":
         print("asked %d review bundle(s)" % len(publish.mark_asked(local_dir)))
         return 0
@@ -45,6 +45,7 @@ def main(argv=None) -> int:
         return 2 if left else 0
     print("machine=%s" % ("owner" if candidates.is_owner(local_dir) else "project"))
     print("review=%d unasked=%d" % (len(publish.review_ids(local_dir)), len(publish.unasked(local_dir))))
+    print("records=%s" % local_dir)
     for target in found:
         print("%s | dirty=%d unpushed=%d | branch=%s | ticket=%s | base=%s | head=%s | remote=%s | top=%s | paths=%s" % (
             target["name"], target["dirty"], target["unpushed"], target["branch"] or "-",
@@ -56,4 +57,5 @@ def main(argv=None) -> int:
 
 
 if __name__ == "__main__":
+    copied.hand_over(__file__)
     sys.exit(main())

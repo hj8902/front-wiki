@@ -125,15 +125,16 @@ def load_pages(repo_dir: Path, wiki_dir: Path, projects_dir: Path, local_dir: Op
             meta, body = frontmatter.parse(path.read_text(encoding="utf-8"))
             if meta.get("status") not in LISTED:
                 continue
-            from fwlib import sync  # only where pages are kept: a copy has neither
+            from fwlib import sync  # here, not at the top: lookups run on every prompt
             body = sync.project_body(meta, body) or _local_body(local_dir, path.stem)
             doc = next((str(Path(os.path.expanduser(str(raw)))) for raw in meta.get("deploy_path") or []
                         if DOCS_DIR.as_posix() in str(raw)), "")
-            pages.append(Page(_rel(path, repo_dir), "projects", project.name,
+            pages.append(Page(_rel(path, Path(projects_dir).parent), "projects", project.name,
                               str(meta.get("title") or path.stem), str(meta.get("topic") or "-"),
                               summary(body), body, type=str(meta.get("type") or ""),
                               slug=path.stem, deploy_doc=doc, asks=asks_of(meta)))
-    pages += app_pages(app) if app else []
+    if app and not any(page.layer == "projects" for page in pages):
+        pages += app_pages(app)  # a lookup from a copy; its approvals name the records instead
     for page in pages:
         page.index()
     return pages

@@ -11,9 +11,9 @@ DOCS_DIR = Path("docs") / "ai-context"
 SUMMARY_MAX = 80
 
 
-def summary(body: str) -> str:
+def summary(body: str, limit: int = SUMMARY_MAX) -> str:
     """First sentence of the `## 요지` section, cut at a word boundary with `…` when longer
-    than SUMMARY_MAX chars; `-` if absent."""
+    than `limit` chars; `-` if absent."""
     lines = body.split("\n")
     try:
         start = next(i for i, line in enumerate(lines) if line.strip() == "## 요지")
@@ -29,8 +29,8 @@ def summary(body: str) -> str:
             continue
         paragraph.append(line.strip())
     text = _first_sentence(" ".join(paragraph)).strip()
-    if len(text) > SUMMARY_MAX:
-        text = _cut(text, SUMMARY_MAX)
+    if len(text) > limit:
+        text = _cut(text, limit)
     return text or "-"
 
 

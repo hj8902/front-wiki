@@ -30,7 +30,7 @@ from typing import List, Optional
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from fwlib import incoming, sync, verify  # noqa: E402
+from fwlib import copied, incoming, sync, verify  # noqa: E402
 from fwlib.deploy import LimitError  # noqa: E402
 from fwlib.state import State  # noqa: E402
 
@@ -47,14 +47,16 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--apply", action="store_true")
     parser.add_argument("--accept", type=Path, metavar="PATH")
     parser.add_argument("--rebuild-index", action="store_true")
-    parser.add_argument("--local-dir", type=Path, default=REPO_DIR / "_local")
+    parser.add_argument("--local-dir", type=Path, default=copied.state_dir(REPO_DIR))
     parser.add_argument("--wiki-dir", type=Path, default=REPO_DIR / "wiki")
-    parser.add_argument("--projects-dir", type=Path, default=REPO_DIR / "projects")
+    parser.add_argument("--projects-dir", type=Path, default=copied.projects_dir(REPO_DIR))
     parser.add_argument("--claude-dir", type=Path, default=Path.home() / ".claude")
     return parser
 
 
 def _run(args) -> int:
+    if copied.app_of(REPO_DIR) and not args.key:
+        raise ValueError("a project's copy has no wiki of its own to deploy: give --key")
     state_path = args.local_dir / STATE_FILE
     state = State.load(state_path)
     if args.accept is not None:
@@ -116,4 +118,5 @@ def main(argv: Optional[List[str]] = None) -> int:
 
 
 if __name__ == "__main__":
+    copied.hand_over(__file__)
     sys.exit(main())

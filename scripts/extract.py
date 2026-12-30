@@ -3,7 +3,8 @@
     python3 -I scripts/extract.py [--projects-dir D] [--local-dir D] [--repos-root D] [--dry-run] [--mark-seen]
 
 On a machine that is not the wiki owner's, only what was said in a connected project is kept: the
-rest of that person's sessions is nobody's business here. `--mark-seen` keeps nothing and moves the
+rest of that person's sessions is nobody's business here. In a project's copy it is only that
+project, from the day the copy was first used (`copied.started`). `--mark-seen` keeps nothing and moves the
 cursors to the end, so a machine starts from today (`setup_machine.sh` runs it once).
 
 Prints one line: `files=N new=N dedup=N roots=N`.
@@ -20,7 +21,7 @@ from typing import Dict, List, Optional, Sequence
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from fwlib import candidates, projects, rawout  # noqa: E402
+from fwlib import candidates, copied, projects, rawout  # noqa: E402
 from fwlib.context import previous_assistant_text  # noqa: E402
 from fwlib.rawout import RawCandidate  # noqa: E402
 from fwlib.records import assistant_text, user_text  # noqa: E402
@@ -105,9 +106,10 @@ def _process_file(meta: FileMeta, root: str, cursor: int, seen: set, repos_root:
 
 
 def run(projects_dir: Path, local_dir: Path, repos_root: Path, dry_run: bool = False,
-        known_dir: Optional[Path] = None, keys: Optional[Sequence[str]] = None) -> Summary:
+        known_dir: Optional[Path] = None, keys: Optional[Sequence[str]] = None, since: str = "") -> Summary:
     """`known_dir` is this checkout's `projects/` folder: where the keys of the projects it deploys to are read.
-    `keys`: keep only what was said in these projects (None = everything)."""
+    `keys`: keep only what was said in these projects (None = everything).
+    `since`: keep only what was said from then on (UTC, as transcripts write it)."""
     local_dir = Path(local_dir)
     state_path = local_dir / STATE_FILE
     state = State.load(state_path)
@@ -131,6 +133,7 @@ def run(projects_dir: Path, local_dir: Path, repos_root: Path, dry_run: bool = F
                     state.seen_uuids.discard(cand.uuid)
                     state.cursors[cand.file] = min(state.cursors[cand.file], cand.line - 1)
         cands = [c for c in cands if c.key in keys]
+    cands = [c for c in cands if not since or c.timestamp >= since]
     if not dry_run:
         rawout.append(local_dir / RAW_DIR, cands, root_dates=root_dates)
         state.save(state_path)
@@ -144,12 +147,18 @@ def repos_folder(local_dir: Path) -> Path:
         saved = json.loads((Path(local_dir) / SETUP_FILE).read_text(encoding="utf-8")).get("repos")
     except (OSError, ValueError, AttributeError):
         saved = None
+    checkout = copied.checkout_of(REPO_DIR)
+    if checkout is not None:  # a copy: the folder its repository is in
+        return checkout.parent
     return Path(saved) if saved else Path.home() / "Documents" / "repositories"
 
 
-def keys_for(local_dir: Path, mark_seen: bool, known_dir: Path = REPO_DIR / "projects") -> Optional[Sequence[str]]:
+def keys_for(local_dir: Path, mark_seen: bool, known_dir: Path = copied.projects_dir(REPO_DIR)) -> Optional[Sequence[str]]:
     if mark_seen:
         return ()
+    app = copied.app_of(REPO_DIR)
+    if app is not None:  # the copy's own project, connected yet or not
+        return tuple({projects.load(app / projects.CONFIG).key, *projects.connected(known_dir)})
     return None if candidates.is_owner(local_dir) else projects.connected(known_dir)
 
 
@@ -157,17 +166,19 @@ def main(argv=None) -> int:
     home = Path.home()
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--projects-dir", type=Path, default=home / ".claude" / "projects")
-    parser.add_argument("--local-dir", type=Path, default=REPO_DIR / "_local")
+    parser.add_argument("--local-dir", type=Path, default=copied.state_dir(REPO_DIR))
     parser.add_argument("--repos-root", type=Path, help="default: the folder given to setup_machine.sh")
     parser.add_argument("--dry-run", action="store_true")
     parser.add_argument("--mark-seen", action="store_true")
     args = parser.parse_args(argv)
     summary = run(args.projects_dir.expanduser(), args.local_dir.expanduser(),
-                  (args.repos_root or repos_folder(args.local_dir.expanduser())).expanduser(), dry_run=args.dry_run, known_dir=REPO_DIR / "projects",
-                  keys=keys_for(args.local_dir.expanduser(), args.mark_seen))
+                  (args.repos_root or repos_folder(args.local_dir.expanduser())).expanduser(), dry_run=args.dry_run,
+                  known_dir=copied.projects_dir(REPO_DIR), keys=keys_for(args.local_dir.expanduser(), args.mark_seen),
+                  since=copied.started(REPO_DIR) if copied.app_of(REPO_DIR) else "")
     print(summary.line())
     return 0
 
 
 if __name__ == "__main__":
+    copied.hand_over(__file__)
     sys.exit(main())
