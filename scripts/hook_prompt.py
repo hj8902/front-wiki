@@ -54,6 +54,7 @@ THRESHOLD = 10.0   # BM25 of the best page; one-word commands score 4-8, real qu
 MAX_CONTEXT = 2500  # chars of the best page's sections we are willing to add
 EXTRA = 2          # runners-up listed by path and title only
 HEADER = "front-wiki (질문과 관련된 승인 쪽, 먼저 읽고 답한다):"
+HEADER_COPY = "공통 지식 (질문과 관련된 승인 쪽, 먼저 읽고 답한다):"  # readers of a copy do not know front-wiki
 FOOTER = ("(위 요지·적용은 그 파일 본문 그대로다. 같은 내용을 다시 읽을 필요는 없고, 더 필요한 것이 있을 때만 "
           "그 경로를 연다.)")
 LANGUAGE = ("언어: 이 턴의 모든 글을 한국어로 쓴다. 생각(thinking), 도구 호출 앞 진행 문장, 도구 설명, "
@@ -186,7 +187,7 @@ def context_for(prompt: str, key: str, repo_dir: Path = REPO_DIR, cwd: str = "")
     if not results or results[0][0] < THRESHOLD:
         return ""
     best = results[0][1]
-    lines = [HEADER, "- %s · %s · %s" % (openable(best, cwd, repo_dir), best.title, best.topic)]
+    lines = [HEADER_COPY if copied.app_of(repo_dir) else HEADER, "- %s · %s · %s" % (openable(best, cwd, repo_dir), best.title, best.topic)]
     for heading in ("## 요지", "## 적용"):
         text = ask.section(best.body, heading)
         if text:

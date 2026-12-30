@@ -60,6 +60,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import shlex
 import subprocess
 import sys
 from typing import List, Optional
@@ -75,8 +76,8 @@ PROJECTS_DIR = os.path.join(ROOT, "projects")  # the projects this checkout depl
 _HEREDOC = re.compile(r"<<-?\s*(['\"]?)(\w+)\1.*?^\s*\2\s*$", re.S | re.M)
 _QUOTED = r"(?:\"(?:[^\"\\]|\\.)*\"|'[^']*')"
 _TEXT_ARG = re.compile(r"(\s-[a-zA-Z]*[mF]|\s--(?:message|title|body|notes|subject)(?:-file)?)[=\s]+" + _QUOTED)
-_NO_VERIFY = re.compile(r"\bgit\b[^|;&]*--no-verify\b")
-_COMMIT_N = re.compile(r"\bgit\b[^|;&]*?\bcommit\b[^|;&]*?\s-[a-zA-Z]*n[a-zA-Z]*(?=\s|$)")
+_NO_VERIFY = re.compile(r"\bgit\b[^|;&\n]*--no-verify\b")
+_COMMIT_N = re.compile(r"\bgit\b[^|;&\n]*?\bcommit\b[^|;&\n]*?[ \t]-[a-zA-Z]*n[a-zA-Z]*(?=\s|$)")
 _HOOKS_PATH = re.compile(r"core\.hooksPath(?:\s*=|[\"']?\s+[\"']?[^\s\-\"'|;&])", re.I)
 _HUSKY_OFF = re.compile(r"\bHUSKY(?:_SKIP_HOOKS)?=(?:0|1|false|true)\b")
 _PR_CREATE = re.compile(r"\bgh\s+pr\s+create\b([^|;&]*)")
@@ -88,13 +89,18 @@ _PR_MERGE = re.compile(r"\bgh\s+pr\s+merge\b|/pulls/\d+/merge\b")
 _ALLOW_MERGE = re.compile(r"\bFW_ALLOW_MERGE=1\b")
 _ALLOW_BRANCH = re.compile(r"\bFW_ALLOW_BRANCH=1\b")
 _GIT = re.compile(r"\bgit\b([^|;&\n]*)")
+# git where a command starts, so `grep "git branch" docs` is not a call
+_GIT_CALL = re.compile(r"(?:^|[;&|({`!\n]|\b(?:then|do|else|time|command|exec|env|sudo)\s)\s*"
+                       r"(?:\w+=(?:" + _QUOTED + r"|[^\s;&|]*)\s+)*(?:/\S*/)?git\b([^|;&\n]*)")
 _BRANCH_FLAGS = {"worktree": ("-b", "-B"), "checkout": ("-b", "-B"),
                  "switch": ("-c", "-C", "--create", "--force-create")}
-_BRANCH_READS = re.compile(r"^(?:-[a-zA-Z]*[dDmMcCarlv][a-zA-Z]*|--(?:list|delete|move|copy|all|remotes|"
+_BRANCH_READS = re.compile(r"^(?:-[a-zA-Z]*[dDmMcCarluv][a-zA-Z]*|--(?:list|delete|move|copy|all|remotes|"
                            r"show-current|contains|no-contains|merged|no-merged|points-at|format|sort|"
                            r"set-upstream-to|unset-upstream|edit-description|verbose|column).*)$")
 _GENERATED = r"/src/api-generated/[^/]+/types/"  # for a project that names no `generated`
 _DEPLOYED = re.compile(r"/docs/ai-context/|/\.claude/rules/fw-[^/]+\.md$|/\.claude/wiki/|/\.claude/docs/fw/")
+# copied next to `.claude/docs/fw/` by scripts/release.py; the same names without that folder are not copies
+_COPIED = re.compile(r"^(.*/\.claude)/(?:agents/code-reviewer\.md|skills/context-review/SKILL\.md)$")
 
 R_HOOKS = ("커밋 훅을 건너뛰지 않는다 (%s). 훅이 실패하면 원인을 고친다. "
            "훅이 Node 버전 때문에 안 돌면 PATH에 맞는 Node를 넣어 다시 실행한다.")
@@ -199,14 +205,18 @@ def targets(cmd: str, cwd: str) -> list:
 
 def strip_texts(command: str) -> str:
     """The command without heredoc bodies and message/title/body arguments."""
-    command = _HEREDOC.sub(" ", command)
+    command = _HEREDOC.sub(" ", command).replace("\\\n", " ")  # a continued line is one line
     return _TEXT_ARG.sub(r"\1 ", command)
 
 
 def _args(text: str) -> list:
     """Words of one git call: quotes dropped, redirections (`2>&1`, `> f`) left out."""
+    try:
+        parts = shlex.split(text)  # keeps a quoted path with spaces whole
+    except ValueError:  # a quote left open: the text was cut at a `;` or `|` inside it
+        parts = text.split()
     words, skip = [], False
-    for word in text.split():
+    for word in parts:
         if skip:
             skip = False
         elif re.match(r"^\d*[<>]", word):
@@ -219,7 +229,7 @@ def _args(text: str) -> list:
 def new_branches(cmd: str) -> list:
     """Names of the branches the git calls in `cmd` would create."""
     names = []
-    for call in _GIT.finditer(cmd):
+    for call in _GIT_CALL.finditer(cmd):
         words = _args(call.group(1))
         at = 0  # git's own options come before the subcommand: -C <dir>, -c <k=v>, --no-pager
         while at < len(words) and words[at].startswith("-"):
@@ -305,7 +315,8 @@ def check_path(path: str) -> Optional[str]:
         for pattern in (project.generated if project else ()) or (_GENERATED,):
             if projects.search(pattern, path):
                 return R_GENERATED % pattern
-    if _DEPLOYED.search(path):
+    beside = _COPIED.match(path)
+    if _DEPLOYED.search(path) or (beside and os.path.isfile(os.path.join(beside.group(1), "docs", "fw", copied.MARK))):
         return R_DEPLOYED_COPY if copied.app_of(ROOT) else R_DEPLOYED
     return None
 
@@ -316,14 +327,17 @@ def _short(path: str) -> str:
 
 
 def _checkout(project) -> str:
-    """The main checkout of the project's repository, to name in a refusal."""
+    """The project's folder in the main checkout, to name in a refusal: hooks are read from the start folder."""
     try:
         done = subprocess.run(["git", "-C", str(project.folder), "rev-parse", "--path-format=absolute",
-                               "--git-common-dir"], capture_output=True, text=True, timeout=projects.GIT_TIMEOUT)
-        common = done.stdout.strip() if done.returncode == 0 else ""
+                               "--git-common-dir", "--show-prefix"],
+                              capture_output=True, text=True, timeout=projects.GIT_TIMEOUT)
+        common, prefix = (done.stdout.split("\n") + ["", ""])[:2] if done.returncode == 0 else ("", "")
     except (OSError, subprocess.SubprocessError):
-        common = ""
-    return _short(os.path.dirname(common) if os.path.basename(common) == ".git" else str(project.folder))
+        common, prefix = "", ""
+    if os.path.basename(common) != ".git":
+        return _short(str(project.folder))
+    return _short(os.path.join(os.path.dirname(common), prefix).rstrip("/"))
 
 
 def _in_repository(project, target: str, at: list) -> bool:

@@ -78,6 +78,11 @@ class BashTest(unittest.TestCase):
                         "git status --short"):
             self.assertIsNone(self.denied(command), command)
 
+    def test_the_next_line_is_another_command(self):
+        for command in ("git commit -m 'a'\ngit log -n 3", "git commit -F m.txt\nsed -n 1,3p a.md"):
+            self.assertIsNone(hg.check_bash(command, "/tmp"), command)
+        self.assertIsNotNone(hg.check_bash("git commit \\\n  -n -F m.txt", "/tmp"))
+
     def test_words_inside_messages_do_not_count(self):
         self.assertIsNone(self.denied("git commit -m \"docs: --no-verify 를 쓰지 않는다\""))
         self.assertIsNone(self.denied("git commit -m \"$(cat <<'EOF'\nnever use --no-verify or gh pr merge\nEOF\n)\""))
@@ -174,6 +179,16 @@ class BranchTest(unittest.TestCase):
                         "ls .git/worktrees"):
             self.assertIsNone(self.denied(command, SHOP_WORKTREE), command)
 
+    def test_reading_about_branches_passes(self):
+        for command in ("grep -rn \"git branch\" docs", "git branch -u origin/abc-258 abc-258",
+                        "rg 'git checkout -b' notes"):
+            self.assertIsNone(self.denied(command, SHOP_WORKTREE), command)
+
+    def test_a_call_is_found_wherever_a_command_starts(self):
+        for command in ("A='x y' git switch -c scan", "if true; then git switch -c scan; fi",
+                        "(git switch -c scan)", "ls\ngit switch -c scan", "git switch \\\n  -c scan"):
+            self.assertIn("새 브랜치 이름", self.denied(command, SHOP_WORKTREE) or "", command)
+
     def test_other_repos_and_the_flag_pass(self):
         self.assertIsNone(self.denied("git checkout -b feat/order-history", NOTES))
         self.assertIsNone(self.denied("git checkout -b anything", hg.ROOT))
@@ -197,6 +212,17 @@ class PathTest(unittest.TestCase):
                      SHOP_WORKTREE + "/apps/shop/.claude/rules/fw-a.md",
                      "/Users/x/.claude/wiki/judgment/a.md"):
             self.assertIn("배포본", hg.check_path(path), path)
+
+    def test_reviewer_and_skill_are_denied_only_beside_a_copy(self):
+        with tempfile.TemporaryDirectory() as app:
+            files = [os.path.join(app, ".claude", *p) for p in (("agents", "code-reviewer.md"),
+                                                                ("skills", "context-review", "SKILL.md"))]
+            for path in files:
+                self.assertIsNone(hg.check_path(path), path)
+            os.makedirs(os.path.join(app, ".claude", "docs", "fw"))
+            open(os.path.join(app, ".claude", "docs", "fw", "COPY.json"), "w").close()
+            for path in files:
+                self.assertIn("배포본", hg.check_path(path), path)
 
     def test_other_files_pass(self):
         for path in (SHOP_WORKTREE + "/apps/shop/src/utils/a.ts",
@@ -250,7 +276,7 @@ class SessionAndSlackTest(unittest.TestCase):
         brief = self.PERSONA + "`/acme-shop-feature`의 `start`부터 스킬 흐름대로 진행한다."
         elsewhere = self._reason(self._start(prompt=brief))
         self.assertIn("레포에서 시작", elsewhere)
-        self.assertIn(SHOP, elsewhere)  # the refusal names the repository to start in
+        self.assertIn(os.path.join(SHOP, "apps", "shop"), elsewhere)  # names the folder to start in
         self.assertIn("레포에서 시작", self._reason(self._start(
             prompt=brief.replace("acme-shop-", "acme-desk-"), use_worktree=True, **{"cwd": SHOP})))
         self.assertIn("새 워크트리", self._reason(self._start(prompt=brief, **{"cwd": SHOP})))

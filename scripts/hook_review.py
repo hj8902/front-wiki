@@ -16,7 +16,7 @@ Whether a push is reviewed is told by file content, never by what the session sa
    SubagentStop) with a conclusion line, the content of every file that differs from the
    remote is fingerprinted: files of unpushed commits plus uncommitted and untracked files, as
    they are in the worktree at that moment, the reviewer's own fixes included. One line per
-   review goes to `_local/reviews.jsonl`. The worktree is the path on the brief's
+   review goes to `reviews.jsonl` in `_local/` (in a project's copy: `.git/front-wiki/`). The worktree is the path on the brief's
    "워크트리"/"레포 루트" line, else another path in the brief, else the session's directory.
 2. On `git push` from a Claude session, every file changed by commits that no `origin` branch
    has must match the fingerprint of the newest review that saw that same content. A merge
@@ -29,7 +29,7 @@ this hook cannot work out. `git commit … && git push` is judged by the worktre
 Guarded: a repository with a project whose `.claude/fw-project.json` sets `review_before_push`
 (`fwlib/projects.py`); this file names no repository. Let through: every other repository; commits
 already on the remote;
-front-wiki's deployed copies (each page was approved by the user); dry runs, deletions, tags.
+front-wiki's deployed pages and persona, not the scripts copied with them (`_PAGES`); dry runs, deletions, tags.
 Whitespace is ignored, so a formatter in the commit hook does not ask for another review.
 A change of comments alone in a .ts/.tsx/.js/.jsx file a review has seen passes too (2026-12-21:
 a wrong comment is acceptable when the code is right, and such a review took 10 to 45 minutes).
@@ -68,7 +68,7 @@ from typing import Dict, Iterable, List, Optional, Set, Tuple
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from fwlib import copied, projects  # noqa: E402
-from hook_guard import _DEPLOYED, _GIT, _args, strip_texts  # noqa: E402
+from hook_guard import _GIT, _args, strip_texts  # noqa: E402
 from hook_push import _CD, _VALUE_FLAGS  # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -90,6 +90,8 @@ _SPACE = re.compile(rb"\s+")
 _FULL = re.compile(r"전체 리뷰\s*:\s*사용자 지시")
 _NOTHING = "검토할 변경 없음"
 _REPORT = 300
+_PAGES = re.compile(r"/docs/ai-context/|/\.claude/rules/fw-[^/]+\.md$|/\.claude/wiki/|"
+                    r"/\.claude/docs/fw/(?:(?:wiki|persona)/|COPY\.json$)")
 _SCRIPT = re.compile(r"\.[cm]?[jt]sx?$")
 _DIRECTIVE = re.compile(rb"@ts-|eslint|biome|prettier-ignore|@vite-ignore|webpack|istanbul|(?:v8|c8) ignore|@jsx|"
                         rb"@refresh|__PURE__|sourceMappingURL|<reference|@flow|@generated|@jest-environment|@vitest")
@@ -347,7 +349,7 @@ def recall(brief: str, cwd: str, store: str) -> Optional[str]:
     if where is None:
         return None
     root, common = where
-    files = sorted(f for f in unpushed(root, "HEAD") | dirty(root) if not _DEPLOYED.search("/" + f))
+    files = sorted(f for f in unpushed(root, "HEAD") | dirty(root) if not _PAGES.search("/" + f))
     now, past = in_worktree(root, files), reviews(store, common)
     seen, unseen, held = 0, [], False
     for name in files:
@@ -425,7 +427,7 @@ def listed(files: List[str]) -> str:
 def judge(root: str, common: str, rev: str, with_commit: bool, store: str) -> Optional[str]:
     current = with_commit and line(root, "rev-parse", rev) == line(root, "rev-parse", "HEAD")
     files = unpushed(root, rev) | (dirty(root) if current else set())
-    files = sorted(f for f in files if not _DEPLOYED.search("/" + f))
+    files = sorted(f for f in files if not _PAGES.search("/" + f))
     if not files:
         return None
     now = in_worktree(root, files) if current else in_commit(root, rev, files)

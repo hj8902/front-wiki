@@ -103,6 +103,7 @@ class ReleaseTest(unittest.TestCase):
         context = json.loads(out)["hookSpecificOutput"]["additionalContext"]
         self.assertIn("docs/ai-context/fact/cancel-button.md", context)
         self.assertIn(".claude/docs/fw/persona/persona.md", context)
+        self.assertNotIn("front-wiki (", context)
         self.assertNotIn(str(ROOT), context)
 
     def test_ask_prints_paths_that_open_from_the_app(self):

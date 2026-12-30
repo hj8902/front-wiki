@@ -221,8 +221,15 @@ class PushTest(Base):
     def test_deployed_copies_need_no_review(self):
         self.write("apps/shop/docs/ai-context/fact/x.md", "1\n")
         self.write("apps/shop/.claude/rules/fw-x.md", "1\n")
+        self.write("apps/shop/.claude/docs/fw/wiki/x.md", "1\n")
+        self.write("apps/shop/.claude/docs/fw/COPY.json", "{}\n")
         self.commit()
         self.assertIsNone(self.push())
+
+    def test_copied_scripts_need_review(self):
+        self.write("apps/shop/.claude/docs/fw/scripts/x.py", "1\n")
+        self.commit()
+        self.assertIsNotNone(self.push())
 
 
 class CommentTest(Base):
