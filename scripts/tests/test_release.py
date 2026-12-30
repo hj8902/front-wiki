@@ -180,7 +180,7 @@ class CopyDigestTest(unittest.TestCase):
         self.git("remote", "add", "origin", str(remote))
         (self.app / ".claude").mkdir(parents=True)
         (self.app / ".claude" / "fw-project.json").write_text(json.dumps(
-            {"key": "acme-shop", "work_skill": "acme-shop-feature"}))
+            {"key": "acme-shop", "work_skill": "acme-shop-feature", "memory_dirs": ["-work"]}))
         doc = self.app / "docs" / "ai-context" / "fact" / "cancel-button.md"
         doc.parent.mkdir(parents=True)
         doc.write_text(PAGE, encoding="utf-8")
@@ -236,6 +236,9 @@ class CopyDigestTest(unittest.TestCase):
         self.say("aaaaaaa4", self.app, "시작", "2099-01-01T00:00:00.000Z")
         self.say("aaaaaaa4", ticket, "워크트리에서 " + rule, "2099-01-01T00:00:01.000Z")
         self.say("aaaaaaa5", self.repo, "다른 앱 " + rule, "2099-01-01T00:00:00.000Z")
+        shared = self.home / ".claude" / "projects" / re.sub(r"[^A-Za-z0-9]", "-", str(self.repo.parent)) / "memory"
+        shared.mkdir(parents=True)  # `memory_dirs` below names it: the folder several repositories are in
+        (shared / "y.md").write_text("---\nname: y\n---\n\n남의 기억\n", encoding="utf-8")
         (memory / "note.md").write_text("---\nname: note\n---\n\n기억한 내용\n", encoding="utf-8")
 
         self.run_("pipeline.py", "add", "KEY-1", "--title", "쿠폰", "--key", "acme-shop", "--main", "yes")
@@ -306,6 +309,52 @@ class CopyDigestTest(unittest.TestCase):
         self.git("push", "-q", "origin", "origin/key-1:refs/heads/main")
         self.assertNotIn("conflict", self.run_("sync.py", "--key", "acme-shop", "--pull", "--apply"))
         self.assertNotIn("대기열", self.prompt())
+
+    def test_what_was_said_before_the_session_entered_the_app_is_read_later(self):
+        rule = "그건 아니지. 쿠폰 할인 금액은 서버 값을 그대로 보여줘야 해. 화면에서 다시 계산하지 말고, 반올림이 다르기 때문이야. 기억해"
+        self.prompt()
+        self.say("bbbbbbb1", self.repo, rule, "2099-01-01T00:00:00.000Z")
+        self.assertIn("new=0 ", self.run_("extract.py"))
+        self.say("bbbbbbb1", self.app, "시작", "2099-01-01T00:00:01.000Z")
+        self.assertIn("new=1 ", self.run_("extract.py"))
+        self.assertIn("new=0 ", self.run_("extract.py"))
+
+    def test_without_the_list_of_that_day_no_old_memory_is_read(self):
+        self.prompt()
+        memory = self.home / ".claude" / "projects" / re.sub(r"[^A-Za-z0-9]", "-", str(self.repo)) / "memory"
+        memory.mkdir(parents=True)
+        (memory / "a.md").write_text("---\nname: a\n---\n\n기억\n", encoding="utf-8")
+        (self.records / "memory-before.json").write_text("[")
+        self.assertIn("memory_sections=0", self.run_("import_memory.py"))
+        (memory / "b.md").write_text("---\nname: b\n---\n\n기억\n", encoding="utf-8")
+        self.assertIn("memory_sections=1", self.run_("import_memory.py"))
+
+    def test_nothing_is_left_after_a_squash_merge(self):
+        self.run_("connect.py", "--apply")
+        tree = self.repo / ".claude" / "worktrees" / "ai-context"
+        docs = tree / "apps" / "shop" / "docs" / "ai-context"
+        index = docs / "index.md"
+        for text in ("하나", "둘"):
+            (docs / "fact" / "new.md").write_text(text, encoding="utf-8")
+            index.write_text(text, encoding="utf-8")
+            self.git("add", "-A", cwd=tree)
+            self.git("commit", "-qm", text, cwd=tree)
+        self.run_("publish.py", "check", code=2)
+        self.git("push", "-q", "origin", "HEAD:refs/heads/key-1", cwd=tree)
+        self.run_("publish.py", "check")
+        # somebody merges it by squash, deletes the branch, and main goes on
+        self.git("merge", "-q", "--squash", "origin/key-1")
+        self.git("commit", "-qm", "squash")
+        (self.app / "docs" / "ai-context" / "index.md").write_text("셋", encoding="utf-8")
+        self.git("commit", "-qam", "later")
+        self.git("push", "-q", "origin", "main", ":refs/heads/key-1")
+        self.run_("publish.py", "check")
+        self.run_("sync.py", "--key", "acme-shop", "--pull", "--apply")
+        self.run_("publish.py", "check")
+        self.assertEqual(index.read_text(encoding="utf-8"), "셋")  # the next pull request starts from main
+        (docs / "fact" / "new.md").write_text("넷", encoding="utf-8")
+        self.git("commit", "-qam", "넷", cwd=tree)
+        self.run_("publish.py", "check", code=2)
 
     def test_a_deleted_worktree_is_made_again(self):
         self.run_("connect.py", "--apply")

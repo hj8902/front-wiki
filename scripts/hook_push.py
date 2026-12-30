@@ -204,7 +204,7 @@ def decide(event: dict, run: Runner = _run) -> Optional[dict]:
     return {"hookSpecificOutput": {"hookEventName": "PostToolUse", "additionalContext": text}}
 
 
-QUEUE_ADD = re.compile(r"\bpipeline\.py\s+add\b")
+QUEUE_ADD = re.compile(r"\bpipeline\.py[\"']?\s+add\s+[\"']?([\w.-]+)")
 
 
 def stamp(event: dict, local_dir: Optional[str] = None) -> bool:
@@ -215,7 +215,8 @@ def stamp(event: dict, local_dir: Optional[str] = None) -> bool:
     command = tool_input.get("command") if isinstance(tool_input, dict) else None
     if event.get("tool_name") != "Bash" or not isinstance(command, str):
         return False
-    if not QUEUE_ADD.search(command) or not event.get("transcript_path"):
+    added = QUEUE_ADD.search(command)
+    if not added or not event.get("transcript_path"):
         return False
     scripts = os.path.dirname(os.path.abspath(__file__))
     if scripts not in sys.path:
@@ -223,7 +224,7 @@ def stamp(event: dict, local_dir: Optional[str] = None) -> bool:
     from fwlib import copied, pipeline
     local = local_dir or str(copied.state_dir(os.path.dirname(scripts)))
     return pipeline.attach(local, str(event.get("session_id") or ""),
-                           str(event["transcript_path"])) is not None
+                           str(event["transcript_path"]), added.group(1)) is not None
 
 
 def main() -> int:

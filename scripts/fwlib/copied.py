@@ -80,20 +80,22 @@ def started(root) -> str:
     except OSError:
         now = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.000Z")
         path.parent.mkdir(parents=True, exist_ok=True)
-        there = sorted(str(p) for p in Path.home().glob(".claude/projects/*/memory/*.md"))
-        (path.parent / BEFORE_FILE).write_text(json.dumps(there, ensure_ascii=False), encoding="utf-8")
+        memory_before(root)
         path.write_text(now + "\n", encoding="utf-8")
         return now
 
 
 def memory_before(root) -> frozenset:
     """The memory files that were there on that day. A later edit does not show which lines are new,
-    so none of their text is read."""
-    started(root)
+    so none of their text is read. Without a readable list, today's files are taken for that day's."""
+    path = state_dir(root) / BEFORE_FILE
     try:
-        return frozenset(json.loads((state_dir(root) / BEFORE_FILE).read_text(encoding="utf-8")))
-    except (OSError, ValueError):
-        return frozenset()
+        return frozenset(json.loads(path.read_text(encoding="utf-8")))
+    except (OSError, ValueError, TypeError):
+        there = sorted(str(p) for p in Path.home().glob(".claude/projects/*/memory/*.md"))
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(there, ensure_ascii=False), encoding="utf-8")
+        return frozenset(there)
 
 
 def _registered(name: str) -> str:

@@ -107,6 +107,12 @@ class PipelineTest(unittest.TestCase):
         entry = pipeline.load(self.local)[0]
         self.assertEqual((entry["session"], entry["transcript"]), ("abc", "/p/abc.jsonl"))
         self.assertFalse(hook_push.stamp(dict(event, session_id="other"), str(self.local)))  # already stamped
+        # queued again beside an older entry that has no transcript: that one is another session's work
+        pipeline.add(self.local, "ABC-2", "둘째")
+        again = {"command": "D=~/x/scripts; python3 -I \"$D\"/pipeline.py add ABC-1 --title t"}
+        self.assertFalse(hook_push.stamp(dict(event, tool_input=again), str(self.local)))
+        self.assertIsNone(pipeline.load(self.local)[1]["transcript"])
+        self.assertTrue(hook_push.stamp(dict(event, tool_input={"command": again["command"].replace("ABC-1", "ABC-2")}), str(self.local)))
 
     def test_cli_reports_refusals_with_exit_2(self):
         def run(*args):

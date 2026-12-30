@@ -86,12 +86,12 @@ def add(local_dir: Path, eid: str, title: str, key: Optional[str] = None,
     return entry
 
 
-def attach(local_dir: Path, session: str, transcript: str) -> Optional[dict]:
-    """Stamp the newest entry that has no transcript with the session that just added it.
+def attach(local_dir: Path, session: str, transcript: str, eid: str) -> Optional[dict]:
+    """Stamp the entry `eid`, when it has no transcript yet, with the session that just added it.
     Called by the Bash hook right after `pipeline.py add`: the session cannot name itself."""
     entries = load(local_dir)
-    for entry in reversed(entries):
-        if stage(entry) == "done" and not entry.get("transcript"):
+    for entry in entries:
+        if entry["id"] == eid and stage(entry) == "done" and not entry.get("transcript"):
             entry["session"], entry["transcript"] = session or None, transcript or None
             _save(local_dir, entries)
             return entry
@@ -134,8 +134,8 @@ def digested(local_dir: Path, extract: Callable[[], None], now: Optional[str] = 
     extract()
     left = undigested(local_dir)
     if left:
-        raise ValueError("%d raw section(s) are not judged yet: run /wiki-digest --no-extract "
-                         "to the end, then this command again" % left)
+        raise ValueError("%d raw section(s) are not judged yet: judge them all "
+                         "(the digest skill, without extracting again), then run this command again" % left)
     stamp = now or _now()
     for entry in waiting:
         entry["digested"] = stamp

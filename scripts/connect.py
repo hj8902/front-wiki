@@ -12,7 +12,7 @@ one that this machine does not know yet:
 2. `projects/<key>/index.md` with the `deploy_root` inside that worktree
 3. the records of the pages that are already on main (`sync.py --key <key> --pull --apply`)
 
-A project that has a `deploy_root` is left as it is. Nothing is pushed. Without --apply nothing is
+A project whose `deploy_root` is there is left as it is; a deleted `ai-context` worktree is made again. Nothing is pushed. Without --apply nothing is
 written. Exit 0 ok, 2 when a project could not be connected.
 """
 from __future__ import annotations

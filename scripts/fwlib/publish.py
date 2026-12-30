@@ -34,7 +34,7 @@ import subprocess
 from pathlib import Path
 from typing import Dict, List, Optional
 
-from fwlib import candidates, copied, frontmatter, projects
+from fwlib import candidates, copied, frontmatter, incoming, projects
 
 ASKED_FILE = "review-asked.json"
 WIKI_DIRS = ("wiki",)
@@ -149,11 +149,15 @@ def _target(name: str, top: Path, paths: List[str], owner: bool = True) -> Optio
     if dirty is None:
         return None  # not a git checkout: nothing to publish from here
     ahead = _git(top, "rev-list", "--count", "HEAD", "--not", "--remotes", "--", *paths)
+    waiting = int((ahead or "0").strip() or 0)
+    base = _default_ref(top) if waiting else ""
+    if base and incoming.landed(top, base, paths):
+        waiting = 0  # merged by squash and its branch deleted: the commits are nowhere, their content is on main
     branch = (_git(top, "branch", "--show-current") or "").strip()
     remote = (_git(top, "remote", "get-url", "origin") or "").strip()
     return {"name": name, "top": str(top), "paths": paths, "branch": branch, "remote": remote,
             "dirty": len([line for line in dirty.splitlines() if line.strip()]),
-            "unpushed": int((ahead or "0").strip() or 0),
+            "unpushed": waiting,
             "issues": _branch_issues(top, branch, remote) if owner else []}
 
 

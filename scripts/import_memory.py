@@ -199,7 +199,8 @@ def run(projects_dir: Path, local_dir: Path, key_for_dir: Optional[Dict[str, str
         keys: Optional[Sequence[str]] = None, skip: Collection[str] = ()) -> Summary:
     """`key_for_dir` (memory folder suffix -> key) is read from the projects listed under
     `known_dir` when it is not given. `rules` is (folder of rule files, key) pairs.
-    `keys`: keep only the memory of these projects (None = everything); the rest is marked as seen.
+    `keys`: keep only the memory of these projects (None = everything; empty = keep
+    nothing and count every file as seen).
     `skip`: memory files that are never read."""
     projects_dir, local_dir = Path(projects_dir), Path(local_dir)
     state_path = local_dir / STATE_FILE
@@ -260,8 +261,8 @@ def main(argv=None) -> int:
     mapping = None
     if app is not None:
         project = projects.load(app / projects.CONFIG)
-        mapping = dict(memory_keys(known)[0], **{suffix: project.key for suffix in project.memory_dirs})
-        checkout = copied.checkout_of(REPO_DIR)  # named after this machine's own path, not one a project file can list
+        # Only the folders of this checkout: the `memory_dirs` of the project file fit the wiki owner's machine.
+        mapping, checkout = {}, copied.checkout_of(REPO_DIR)
         for folder in (checkout, checkout / (projects.prefix_of(app) or "")) if checkout else ():
             mapping[re.sub(r"[^A-Za-z0-9]", "-", str(folder))] = project.key
         skip = copied.memory_before(REPO_DIR)

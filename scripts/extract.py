@@ -140,9 +140,12 @@ def run(projects_dir: Path, local_dir: Path, repos_root: Path, dry_run: bool = F
                                            state.seen_uuids, Path(repos_root), cands, counters, known_dir,
                                            at_root, entered, keys or ())
     if keys is not None:
-        if keys:  # said in no repository we can tell: perhaps the wrong --repos-root, so read again later
+        if keys:
+            # Read again later: said in no repository we can tell (perhaps the wrong --repos-root), or at the
+            # root of one by a session that has not entered an app of ours yet.
             for cand in cands:
-                if cand.key == MISC_KEY:
+                place = at_root.get(cand.uuid)
+                if cand.key == MISC_KEY or (cand.key not in keys and place and place not in entered):
                     state.seen_uuids.discard(cand.uuid)
                     state.cursors[cand.file] = min(state.cursors[cand.file], cand.line - 1)
         for cand in cands:  # work on an app goes on at the root of a ticket's worktree
