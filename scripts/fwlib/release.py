@@ -24,7 +24,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Dict, List, Optional
 
-from fwlib import copied, frontmatter, summary, sync
+from fwlib import copied, deploy, frontmatter, summary, sync
 
 SCRIPTS = ("ask.py", "plugins.py", "hook_prompt.py", "hook_language.py", "hook_guard.py", "hook_push.py",
            "hook_review.py", "hook_report.py",
@@ -37,7 +37,7 @@ AGENTS = ("code-reviewer.md",)
 SKILLS = ("context-review", "context-digest")
 SOURCES = ("wiki", "persona", "scripts", "agents", "skills")  # what a released version is made of
 SETTINGS = Path(".claude") / "settings.json"
-COMMON = Path(".claude") / "rules" / "fw-common.md"
+COMMON = Path(".claude") / "rules" / deploy.COMMON_RULES
 # (script, event, matcher): the same hooks `scripts/setup_machine.sh` registers for the owner.
 HOOKS = (("hook_prompt.py", "UserPromptSubmit", None),
          ("hook_language.py", "PreToolUse", "*"),

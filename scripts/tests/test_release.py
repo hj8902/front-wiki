@@ -8,7 +8,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from fwlib import copied, release
+from fwlib import copied, deploy, release
 
 ROOT = Path(__file__).resolve().parents[2]
 VERSION = {"commit": "a" * 40, "date": "2026-01-02"}
@@ -234,6 +234,10 @@ class CopyDigestTest(unittest.TestCase):
         self.assertNotIn("예전", raw)
         self.assertNotIn("다른 회사", raw)
 
+        # the copy's own rules file takes nothing from the lines the project's rules may use
+        rules = self.repo / ".claude" / "worktrees" / "ai-context" / "apps" / "shop" / ".claude" / "rules"
+        self.assertGreater(deploy.rules_body_lines((rules / "fw-common.md").read_text(encoding="utf-8")), 5)
+        self.assertEqual(deploy.rules_total_lines(rules), 0)
         self.assertIn("cancel-button", self.run_("candidates.py", "report", "--topics"))
         listed = self.run_("candidates.py", "report", "--undigested")
         item = {"match": None, "layer": "projects", "type": "rule", "key": "acme-shop", "title": "쿠폰 금액은 서버 값을 그대로 보인다",

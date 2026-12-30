@@ -108,7 +108,7 @@ class Page:
 def _slug_at(rel: str) -> Optional[str]:
     """The slug of a page file (`docs/ai-context/<type>/<slug>.md`, `.claude/rules/fw-<slug>.md`)."""
     folder, _, name = rel.rpartition("/")
-    if not name.endswith(".md"):
+    if not name.endswith(".md") or rel == "%s/%s" % (RULES_DIR, deploy.COMMON_RULES):
         return None
     name = name[:-3]
     if folder == RULES_DIR and name.startswith(deploy.RULES_PREFIX):

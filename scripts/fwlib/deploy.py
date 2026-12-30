@@ -337,13 +337,17 @@ def rules_file_content(origin: str, meta: dict, body: str) -> str:
     return frontmatter.dump(rules_meta, generated_marker(origin) + "\n\n" + body)
 
 
+COMMON_RULES = RULES_PREFIX + "common.md"  # a copy's always-on wiki lines (`fwlib/release.py`), no page of the project
+
+
 def rules_total_lines(rules_dir: Path) -> int:
-    """Sum of body lines over `fw-*.md` files directly in `rules_dir` (0 if missing)."""
+    """Sum of body lines over `fw-*.md` files directly in `rules_dir` (0 if missing). The copy's
+    COMMON_RULES are not counted: they are the global block, which has a limit of its own."""
     rules_dir = Path(rules_dir)
     if not rules_dir.is_dir():
         return 0
     return sum(rules_body_lines(path.read_text(encoding="utf-8"))
-               for path in sorted(rules_dir.glob(RULES_PREFIX + "*.md")))
+               for path in sorted(rules_dir.glob(RULES_PREFIX + "*.md")) if path.name != COMMON_RULES)
 
 
 def generated_marker(origin: str) -> str:
