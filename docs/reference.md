@@ -129,7 +129,24 @@ python3 -I scripts/run_tests.py
 
 훅들은 실수를 막는 장치이지 보안 경계가 아니다. `FW_ALLOW_*` 값이나 `--no-verify`로 넘길 수 있다.
 
+## 프로젝트에 사본 넣기 (`scripts/release.py`)
+
+프로젝트에서 일하는 사람은 이 저장소를 받지 않는다. 프로젝트 레포의 앱 폴더에 들어 있는 사본을 쓴다. 사본은 위키 주인이 직접 돌려야 바뀐다(`/wiki-release`). 자동으로 갱신되지 않는다.
+
+```bash
+python3 -I scripts/release.py <앱 폴더> [--apply]
+```
+
+- 들어가는 것: 승인된 위키 전부, `persona/`, 훅 6개, 검색(`ask.py`), 플러그인 설치(`plugins.py`), `code-reviewer`, `context-review`, 전역 규칙 줄(`.claude/rules/fw-common.md`). 목록은 `scripts/fwlib/release.py`에 있다.
+- 들어가지 않는 것: 추출·승인·배포·집계·설치 도구, `_local/`.
+- 자리: `<앱>/.claude/docs/fw/`(이 저장소와 같은 폴더 모양). 만든 버전은 `COPY.json`에 커밋으로 적힌다. 훅은 `<앱>/.claude/settings.json`에 더하고 있던 설정은 남긴다.
+- 적용 범위: Claude Code는 훅 설정을 대화를 시작한 폴더에서만 읽는다. 앱 폴더에서 대화를 열어야 훅이 돈다.
+- 사본에서 달라지는 것(`scripts/fwlib/copied.py`): 프로젝트 쪽은 그 앱의 `docs/ai-context/`에서 읽는다. 리뷰 기록은 그 레포의 `.git/front-wiki/`에 둔다. 집계 대기열은 나오지 않는다. 사본의 파일은 훅이 손 편집을 막는다.
+- 이 저장소를 연결해 둔 컴퓨터에서는 `~/.claude/settings.json`의 훅이 돌고, 같은 이름의 사본 훅은 아무것도 하지 않는다.
+
 ## 다른 컴퓨터에 연결하기 (`scripts/setup_machine.sh`)
+
+지식을 직접 쌓고 승인하는 컴퓨터에서만 한다. 프로젝트에서 일하기만 하는 사람은 위의 사본을 쓴다.
 
 이 저장소를 받은 컴퓨터의 Claude Code(`~/.claude`)를 이 체크아웃에 연결한다. dry-run이 기본이고 `--apply`로 쓴다. 여러 번 돌려도 된다.
 
@@ -137,17 +154,17 @@ python3 -I scripts/run_tests.py
 bash scripts/setup_machine.sh [--repos <회사 레포들이 있는 폴더>] [--owner] [--apply]
 ```
 
-1. 커밋 전 공개 검사 훅(`githooks/`)을 이 저장소의 git 훅으로 건다. 리뷰 책임자 에이전트(`agents/code-reviewer.md`. 푸시 전에 서브에이전트 한두 명에게 세 도구를 돌리게 하고 비교·수정·리포트. 프로젝트가 리뷰 플러그인을 정했으면 첫 리뷰에서는 그 결과가 `/code-review`를 대신한다)와 스킬(`wiki-sync`, `wiki-digest`, `wiki-publish`, `worktree`, `context-review`)을 `~/.claude`에 심볼릭 링크로 건다. 위키 주인의 컴퓨터에서는 `--owner`를 준다. 주인만 쓰는 스킬(`wiki-slack`, `wiki-verify`, `gap-tally`)도 건다. 주인 표시(`_local/owner.json`)는 사람이 따로 적는다.
+1. 커밋 전 공개 검사 훅(`githooks/`)을 이 저장소의 git 훅으로 건다. 리뷰 책임자 에이전트(`agents/code-reviewer.md`. 푸시 전에 서브에이전트 한두 명에게 세 도구를 돌리게 하고 비교·수정·리포트. 프로젝트가 리뷰 플러그인을 정했으면 첫 리뷰에서는 그 결과가 `/code-review`를 대신한다)와 스킬(`wiki-sync`, `wiki-digest`, `wiki-publish`, `worktree`, `context-review`)을 `~/.claude`에 심볼릭 링크로 건다. 위키 주인의 컴퓨터에서는 `--owner`를 준다. 주인만 쓰는 스킬(`wiki-slack`, `wiki-verify`, `gap-tally`, `wiki-release`)도 건다. 주인 표시(`_local/owner.json`)는 사람이 따로 적는다.
 2. 받아 둔 레포의 프로젝트마다 문서용 워크트리(`<레포>/.claude/worktrees/ai-context`)와 `projects/<key>/index.md`를 만들고, `main`에 이미 있는 쪽을 로컬 기록으로 들인다(`scripts/connect.py`). 사람이 쓰는 체크아웃은 건드리지 않는다. 주인 컴퓨터가 아니면 설치한 날 이전의 대화는 추출하지 않는다. 그리고 프로젝트 설정 파일(`.claude/fw-project.json`)의 `work_skill`에 적힌 작업 스킬을 회사 레포에서 찾아 건다. 레포가 없거나 스킬이 아직 머지되지 않았으면 건너뛰고 알린다.
 3. 질문에 관련 위키 쪽을 붙여 주는 훅(`scripts/hook_prompt.py`)을 `~/.claude/settings.json`에 등록한다. 기존 설정은 그대로 두고 백업을 남긴다. 이 훅은 관련 쪽이 없어도 사용자 메시지마다 "모든 글을 한국어로 쓴다"는 한 줄을 붙인다(긴 세션에서 규칙이 멀어져 영어가 다시 나오는 것을 막는다). 같은 단계에서 한국어 강제 훅(`scripts/hook_language.py`)도 등록한다: 요약 상자·작업 목록·도구 호출 설명에 영어 문장이 있으면 그 호출을 거절하고, 도구 호출 바로 앞의 진행 문장이 영어면 그 호출을 한 번 거절해 한국어로 다시 쓰게 하고(서브에이전트의 호출은 보지 않는다), 마지막 답이 영어면 턴을 한 번 되돌려 한국어로 다시 쓰게 한다(`FRONT_WIKI_LANG_HOOK=off`로 끈다). 영어인지는 코드·경로를 뺀 글에서 영어 낱말이 한글 낱말의 두 배를 넘는지로 본다(한글 인용이 섞인 영어 답도 잡는다). front-wiki 폴더의 세션에서 메시지가 리서치 요청으로 보이면("리서치", "조사해", "알아봐", "가능한지") "직접 조사하지 않고 새 세션을 띄워 맡긴다"는 한 줄도 붙인다. 브리프 첫 줄에 `[리서치 세션]`이 있는 세션에는 붙이지 않는다(`FRONT_WIKI_RESEARCH_HOOK=off`로 끈다). 규칙 강제 훅(`scripts/hook_guard.py`)은 커밋 훅 건너뛰기, 프로젝트 설정 파일의 형식에 맞지 않는 PR 대상·제목·브랜치 이름, 지시 없는 머지, 생성된 파일과 front-wiki 배포본의 손 편집을 거절한다(`FRONT_WIKI_GUARD_HOOK=off`로 끈다). 푸시 전 리뷰 훅(`scripts/hook_review.py`)은 설정 파일에 `review_before_push`가 켜진 레포에서 `code-reviewer`가 보지 않은 변경의 `git push`를 거절한다. 리뷰가 끝날 때 파일 내용의 지문을 `_local/reviews.jsonl`에 남기고, 푸시할 파일과 비교해 가른다. 마지막 리뷰의 결론이 "푸시 보류"여도 거절한다. 사용자가 그 턴에 지시한 푸시는 `FW_ALLOW_PUSH=1`로 지나간다(`FRONT_WIKI_REVIEW_HOOK=off`로 끈다).
 4. 승인된 위키 쪽을 `~/.claude`로 복사한다(`sync.py`). 계획에 `blocked`·삭제가 있으면 복사하지 않고 알린다.
 
 이미 실제 파일이나 폴더가 있는 자리는 덮지 않고 `kept`로 알린다. 도구 설치(git·python3·node·Claude Code·gh), 회사 레포 받기, 로그인은 하지 않는다. 플러그인은 여기서 설치하지 않고 아래 `scripts/plugins.py`가 설치한다. macOS·Linux·WSL에서만 돈다. 
 
-**설정한 뒤의 갱신**은 `scripts/update.py`가 한다. 작업 스킬이 새 기능을 시작할 때(`start` 0단계) 돌린다. 새 커밋을 받고(fast-forward만), 바뀐 것이 있으면 위 설정을 같은 `--repos`로 다시 돌린다. 위키 주인의 컴퓨터에서는 아무것도 받지 않는다. 네트워크가 없거나 받은 폴더의 파일을 고쳐 둔 것이 겹치면 건너뛰고, 작업은 있던 버전으로 이어 간다. `~/.claude/CLAUDE.md`에 새로 들어온 줄은 다음 세션부터 읽힌다.
+**설정한 뒤의 갱신**은 `scripts/update.py`가 한다. 필요할 때 직접 돌린다(`python3 -I scripts/update.py`). 새 커밋을 받고(fast-forward만), 바뀐 것이 있으면 위 설정을 같은 `--repos`로 다시 돌린다. 위키 주인의 컴퓨터에서는 아무것도 받지 않는다. 네트워크가 없거나 받은 폴더의 파일을 고쳐 둔 것이 겹치면 건너뛰고, 작업은 있던 버전으로 이어 간다. `~/.claude/CLAUDE.md`에 새로 들어온 줄은 다음 세션부터 읽힌다.
 
 **프로젝트가 쓰는 플러그인**은 `scripts/plugins.py`가 설치한다. 작업 스킬의 `start` 0단계에서 돌린다. 이름과 마켓 주소는 프로젝트 설정 파일(`.claude/fw-project.json`)의 `plugins`에서 읽으므로 이 저장소에는 적지 않는다. 이미 있는 플러그인은 갱신하지 않고, 사람이 꺼 둔 것은 다시 켜지 않는다. 접근 권한이나 네트워크가 없으면 `skipped`로 알리고 끝나며, 작업은 플러그인 없이 이어 간다.
 
 ## 페르소나 (에이전트 정의)
 
-`persona/`에 에이전트의 성향 정의가 있다. 공통 핵심 + 개발 역할 `persona.md` 위에 역할 파일(`persona-planning.md` 기획, `persona-design.md` 디자인, `persona-research.md` 리서치)을 덧씌우는 구조이고, 세션은 브리프의 "먼저 읽어라"로 읽는다(자동 로드 아님). 역할은 `persona.md` §1-7로 세션이 스스로 고른다. 판단 규칙은 여기 없고 위키 페이지(`[[slug]]`)를 가리킨다. 시험 기록·정답지·브리프는 동료 이름과 원문이 들어 있어 `_local/profile/`에 남는다(비추적).
+`persona/`에 에이전트의 성향 정의가 있다. 공통 핵심 + 개발 역할 `persona.md` 위에 역할 파일(`persona-planning.md` 기획, `persona-design.md` 디자인, `persona-research.md` 리서치)을 덧씌우는 구조이고, 세션은 브리프의 "먼저 읽어라"로 읽는다(자동 로드 아님). 역할은 `persona.md` §1-7로 세션이 스스로 고른다. 프로젝트에서는 사본(`<앱>/.claude/docs/fw/persona/`)을 읽는다. 판단 규칙은 여기 없고 위키 페이지(`[[slug]]`)를 가리킨다. 시험 기록·정답지·브리프는 동료 이름과 원문이 들어 있어 `_local/profile/`에 남는다(비추적).

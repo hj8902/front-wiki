@@ -67,7 +67,7 @@ import time
 from typing import Dict, Iterable, List, Optional, Set, Tuple
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from fwlib import projects  # noqa: E402
+from fwlib import copied, projects  # noqa: E402
 from hook_guard import _DEPLOYED, _GIT, _args, strip_texts  # noqa: E402
 from hook_push import _CD, _VALUE_FLAGS  # noqa: E402
 
@@ -75,7 +75,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PROJECTS_DIR = os.path.join(ROOT, "projects")  # the projects this checkout deploys to; absent on a reader's machine
 REVIEWER = "code-reviewer"
 _MAIN = ("refs/remotes/origin/HEAD", "refs/remotes/origin/main", "refs/remotes/origin/master")
-STORE = os.path.join(ROOT, "_local", "reviews.jsonl")
+STORE = str(copied.state_dir(ROOT) / "reviews.jsonl")
 
 _ALLOW = re.compile(r"\bFW_ALLOW_PUSH=1\b")
 _ASSIGN = re.compile(r"(?:^|[;&|\n\s])(?:export\s+)?([A-Za-z_]\w*)=(\"[^\"\n]*\"|'[^'\n]*'|[^\s;&|]+)")
@@ -515,4 +515,6 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    from fwlib import copied
+    sys.exit(0 if copied.superseded(__file__) else main())

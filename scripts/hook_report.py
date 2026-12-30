@@ -244,4 +244,6 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    from fwlib import copied
+    sys.exit(0 if copied.superseded(__file__) else main())

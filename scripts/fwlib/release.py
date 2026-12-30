@@ -1,0 +1,156 @@
+"""What a project's copy of front-wiki holds, and putting it there (`scripts/release.py` is the CLI).
+
+Everyone who works on a project uses the copy in the project's repository; only the wiki owner
+changes front-wiki and releases a new version. So the copy holds everything a work session reads or
+runs (all approved wiki pages, the persona, the hooks, the reviewer, the search) and nothing that
+gathers, approves or deploys pages.
+
+Under the app folder:
+
+    .claude/docs/fw/                         this repository's layout: wiki/ persona/ scripts/
+    .claude/docs/fw/COPY.json                the front-wiki commit it was made from
+    .claude/agents/code-reviewer.md
+    .claude/skills/context-review/SKILL.md
+    .claude/rules/fw-common.md               the lines that go to `~/.claude/CLAUDE.md` on the owner's machine
+    .claude/settings.json                    our hooks added; everything else in it is kept
+
+`.claude/docs/fw/` belongs to the release: a file there that is not in the plan is deleted.
+"""
+from __future__ import annotations
+
+import json
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Dict, List, Optional
+
+from fwlib import copied, frontmatter, sync
+
+SCRIPTS = ("ask.py", "plugins.py", "hook_prompt.py", "hook_language.py", "hook_guard.py", "hook_push.py",
+           "hook_review.py", "hook_report.py")
+MODULES = ("__init__.py", "ask.py", "copied.py", "frontmatter.py", "projects.py", "repo.py", "summary.py")
+AGENTS = ("code-reviewer.md",)
+SKILLS = ("context-review",)
+SOURCES = ("wiki", "persona", "scripts", "agents", "skills")  # what a released version is made of
+SETTINGS = Path(".claude") / "settings.json"
+COMMON = Path(".claude") / "rules" / "fw-common.md"
+# (script, event, matcher): the same hooks `scripts/setup_machine.sh` registers for the owner.
+HOOKS = (("hook_prompt.py", "UserPromptSubmit", None),
+         ("hook_language.py", "PreToolUse", "*"),
+         ("hook_language.py", "Stop", None),
+         ("hook_guard.py", "PreToolUse", "Bash|Edit|Write|NotebookEdit|mcp__ccd_session__start_session"
+                                         "|mcp__.*slack_send_message|mcp__.*slack_schedule_message"),
+         ("hook_push.py", "PostToolUse", "Bash"),
+         ("hook_review.py", "PreToolUse", "Bash|SubagentHandback|Agent|Task"),
+         ("hook_review.py", "SubagentStop", "code-reviewer"),
+         ("hook_report.py", "PreToolUse", "AskUserQuestion"),
+         ("hook_report.py", "Stop", None))
+README = """# 업무 절차와 공통 지식의 사본
+
+이 폴더는 위키 관리자가 한곳에서 고쳐 내려보내는 사본입니다. **여기서 고치지 않습니다.** 고쳐도 다음 배포 때 되돌아갑니다.
+
+- `persona/`: AI가 업무를 맡을 때 따르는 절차
+- `wiki/`: 공통 판단·디자인·구현 지식 ([목차](wiki/index.md))
+- `scripts/`: 지식 검색과 훅
+
+따로 설치할 것은 없습니다. 이 앱 폴더에서 Claude Code를 열면 적용됩니다. 만든 버전은 `COPY.json`에 있습니다.
+"""
+
+
+@dataclass
+class Change:
+    status: str  # created, updated, unchanged, deleted
+    path: str    # below the app folder
+
+
+def command(script: str) -> str:
+    """Runs the copied hook, and does nothing where the checked-out commit has no copy."""
+    return ('f="$CLAUDE_PROJECT_DIR/%s/scripts/%s"; [ ! -f "$f" ] || python3 -I "$f"'
+            % (copied.PLACE.as_posix(), script))
+
+
+def merged_settings(current: Optional[str]) -> str:
+    """`current` with our hooks in it; hooks and keys that are not ours stay as they are."""
+    settings = json.loads(current) if current else {}
+    if not isinstance(settings, dict) or not isinstance(settings.get("hooks", {}), dict):
+        raise ValueError("%s: not a settings object" % SETTINGS)
+    ours = copied.PLACE.as_posix() + "/scripts/"
+    hooks: Dict[str, list] = {}
+    for event, groups in settings.get("hooks", {}).items():
+        for group in groups:
+            left = [hook for hook in group.get("hooks", []) if ours not in str(hook.get("command", ""))]
+            if left:
+                hooks.setdefault(event, []).append(dict(group, hooks=left))
+    for script, event, matcher in HOOKS:
+        group = {"matcher": matcher} if matcher else {}
+        group["hooks"] = [{"type": "command", "command": command(script)}]
+        hooks.setdefault(event, []).append(group)
+    settings["hooks"] = hooks
+    return json.dumps(settings, ensure_ascii=False, indent=2) + "\n"
+
+
+def common_rules(wiki_dir: Path) -> str:
+    """The always-on lines, as a rules file: people who use the copy have no global block."""
+    ask = ("설계·판단·질문 전에 이 앱 폴더에서 `python3 -I %s/scripts/ask.py \"<질문>\"`를 돌려 상위 쪽을 연다 "
+           "(주제별 목차: `%s/wiki/index.md`)." % (copied.PLACE.as_posix(), copied.PLACE.as_posix()))
+    lines = [ask] + [sync._page_line(slug, meta, body) for slug, _rel, meta, body in sync._wiki_pages(wiki_dir)
+                     if meta.get("status") == "approved" and meta.get("always")]
+    return "# 모든 작업에 적용하는 규칙\n\n" + "\n".join("- " + line for line in lines) + "\n"
+
+
+def plan(repo_dir: Path, app: Path, version: Dict[str, str]) -> Dict[str, str]:
+    """{path below the app folder: content} of the whole copy."""
+    repo_dir, app = Path(repo_dir), Path(app)
+    fw = copied.PLACE.as_posix()
+
+    def read(rel: str) -> str:
+        return (repo_dir / rel).read_text(encoding="utf-8")
+
+    files = {fw + "/" + copied.MARK: json.dumps(version, ensure_ascii=False, indent=2) + "\n",
+             fw + "/README.md": README,
+             fw + "/.gitignore": "__pycache__/\n",
+             fw + "/wiki/index.md": read("wiki/index.md")}
+    for path in sorted((repo_dir / "wiki").glob("*/*.md")):
+        text = path.read_text(encoding="utf-8")
+        if frontmatter.parse(text)[0].get("status") == "approved":
+            files["%s/%s" % (fw, path.relative_to(repo_dir).as_posix())] = text
+    for path in sorted((repo_dir / "persona").glob("*.md")):
+        files["%s/persona/%s" % (fw, path.name)] = path.read_text(encoding="utf-8")
+    for name in SCRIPTS:
+        files["%s/scripts/%s" % (fw, name)] = read("scripts/" + name)
+    for name in MODULES:
+        files["%s/scripts/fwlib/%s" % (fw, name)] = read("scripts/fwlib/" + name)
+    for name in AGENTS:
+        files[".claude/agents/" + name] = read("agents/" + name)
+    for name in SKILLS:
+        files[".claude/skills/%s/SKILL.md" % name] = read("skills/%s/SKILL.md" % name)
+    files[COMMON.as_posix()] = common_rules(repo_dir / "wiki")
+    settings = app / SETTINGS
+    files[SETTINGS.as_posix()] = merged_settings(settings.read_text(encoding="utf-8") if settings.is_file() else None)
+    return files
+
+
+def version_at(app: Path) -> str:
+    try:
+        return str(json.loads((Path(app) / copied.PLACE / copied.MARK).read_text(encoding="utf-8")).get("commit") or "")
+    except (OSError, ValueError, AttributeError):
+        return ""
+
+
+def release(repo_dir: Path, app: Path, version: Dict[str, str], apply: bool) -> List[Change]:
+    app = Path(app)
+    files = plan(repo_dir, app, version)
+    changes = []
+    for rel, text in sorted(files.items()):
+        path = app / rel
+        now = path.read_text(encoding="utf-8") if path.is_file() else None
+        changes.append(Change("created" if now is None else "unchanged" if now == text else "updated", rel))
+        if apply and now != text:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(text, encoding="utf-8")
+    for path in sorted((app / copied.PLACE).rglob("*")):
+        rel = path.relative_to(app).as_posix()
+        if path.is_file() and rel not in files and "__pycache__" not in path.parts:
+            changes.append(Change("deleted", rel))
+            if apply:
+                path.unlink()
+    return changes

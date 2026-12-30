@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # Connect this machine's Claude Code (~/.claude) to this front-wiki checkout.
+# People who only work on a project do not need this: its repository carries a copy (scripts/release.py).
 #
 #   bash scripts/setup_machine.sh [--repos DIR] [--owner] [--apply]
 #
@@ -17,12 +18,12 @@
 #      scripts/hook_report.py)
 #      in ~/.claude/settings.json (the file is backed up first)
 #   4. copies the approved wiki pages into ~/.claude (scripts/sync.py)
-# Later versions arrive with scripts/update.py, which the work skills run when a feature starts.
+# Later versions arrive with scripts/update.py, run by hand.
 #
 # --repos DIR   folder that holds the project repositories (default: this checkout's parent);
 #               repositories are looked for at DIR/<repo> and DIR/<group>/<repo>
 # --owner       this is the wiki owner's machine: also link the skills only the owner uses
-#               (wiki-slack, wiki-verify, gap-tally). The mark itself is _local/owner.json
+#               (wiki-slack, wiki-verify, gap-tally, wiki-release). The mark itself is _local/owner.json
 #               ({"emails": ["<address>"]}), written by hand and never tracked. Without it a
 #               machine gathers project knowledge only: wiki items are dropped, wiki pages are
 #               not approved, and commits to this repository are refused.
@@ -121,6 +122,7 @@ if [ "$OWNER" -eq 1 ]; then
   link "$FW/skills/wiki-slack" "$CLAUDE_DIR/skills/wiki-slack"
   link "$FW/skills/wiki-verify" "$CLAUDE_DIR/skills/wiki-verify"
   link "$FW/skills/gap-tally" "$CLAUDE_DIR/skills/gap-tally"
+  link "$FW/skills/wiki-release" "$CLAUDE_DIR/skills/wiki-release"
 fi
 
 say ""

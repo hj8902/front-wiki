@@ -1,6 +1,7 @@
 """Answer a question with the approved pages that match it best (`scripts/ask.py`).
 
-Corpus: approved `wiki/` pages and approved/approved-undeployed `projects/<key>/` pages. A
+Corpus (in a project's copy, `fwlib/copied.py`: the copied wiki pages and the app's own documents):
+approved `wiki/` pages and approved/approved-undeployed `projects/<key>/` pages. A
 project meta usually holds frontmatter only, so its body is read from the deployed doc
 (`sync.project_body`), else from `_local/bodies/c-*-<slug>.md` (read only).
 
@@ -22,7 +23,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Dict, Iterable, List, Optional
 
-from fwlib import docs, frontmatter, sync
+from fwlib import copied, frontmatter
+from fwlib.summary import DOCS_DIR, summary
 
 K1 = 1.2
 B = 0.75
@@ -31,6 +33,7 @@ SUMMARY_WEIGHT = 2
 ASK_WEIGHT = 6
 ASK_TOP = 3
 BODIES_DIR = "bodies"
+INDEX_FILE = "index.md"
 LISTED = ("approved", "approved-undeployed")
 _RUN_RE = re.compile(r"[가-힣]+|[A-Za-z0-9]+")
 _CAMEL_RE = re.compile(r"[A-Z]+(?![a-z])|[A-Z]?[a-z]+|\d+")
@@ -102,33 +105,53 @@ def load_pages(repo_dir: Path, wiki_dir: Path, projects_dir: Path, local_dir: Op
                key: Optional[str] = None) -> List[Page]:
     """Every listed page; with `key`, only that project's pages beside the wiki ones."""
     pages: List[Page] = []
+    app = copied.app_of(repo_dir)
+    base = app or repo_dir
     for path in sorted(Path(wiki_dir).rglob("*.md")):
-        if path.name == sync.INDEX_FILE:
+        if path.name == INDEX_FILE:
             continue
         meta, body = frontmatter.parse(path.read_text(encoding="utf-8"))
         if meta.get("status") in LISTED:
-            pages.append(Page(_rel(path, repo_dir), "wiki", None, str(meta.get("title") or path.stem),
-                              str(meta.get("topic") or "-"), docs.summary(body), body,
+            pages.append(Page(_rel(path, base), "wiki", None, str(meta.get("title") or path.stem),
+                              str(meta.get("topic") or "-"), summary(body), body,
                               type=str(meta.get("type") or ""), slug=path.stem,
                               asks=asks_of(meta)))
     for project in sorted(p for p in Path(projects_dir).glob("*") if p.is_dir()):
         if key and project.name != key:
             continue
         for path in sorted(project.glob("*.md")):
-            if path.name == sync.INDEX_FILE:
+            if path.name == INDEX_FILE:
                 continue
             meta, body = frontmatter.parse(path.read_text(encoding="utf-8"))
             if meta.get("status") not in LISTED:
                 continue
+            from fwlib import sync  # only where pages are kept: a copy has neither
             body = sync.project_body(meta, body) or _local_body(local_dir, path.stem)
             doc = next((str(Path(os.path.expanduser(str(raw)))) for raw in meta.get("deploy_path") or []
-                        if docs.DOCS_DIR.as_posix() in str(raw)), "")
+                        if DOCS_DIR.as_posix() in str(raw)), "")
             pages.append(Page(_rel(path, repo_dir), "projects", project.name,
                               str(meta.get("title") or path.stem), str(meta.get("topic") or "-"),
-                              docs.summary(body), body, type=str(meta.get("type") or ""),
+                              summary(body), body, type=str(meta.get("type") or ""),
                               slug=path.stem, deploy_doc=doc, asks=asks_of(meta)))
+    pages += app_pages(app) if app else []
     for page in pages:
         page.index()
+    return pages
+
+
+def app_pages(app: Path) -> List[Page]:
+    """The project pages deployed to `app`. One that does not parse is left out: people edit there too."""
+    pages = []
+    for path in sorted((app / DOCS_DIR).glob("*/*.md")):
+        try:
+            meta, body = frontmatter.parse(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        if meta.get("status") in LISTED:
+            pages.append(Page(_rel(path, app), "projects", str(meta.get("key") or "") or None,
+                              str(meta.get("title") or path.stem), str(meta.get("topic") or "-"),
+                              summary(body), body, type=str(meta.get("type") or ""), slug=path.stem,
+                              deploy_doc=str(path), asks=asks_of(meta)))
     return pages
 
 

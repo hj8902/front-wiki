@@ -28,11 +28,10 @@ from fwlib import frontmatter, projects, topics
 from fwlib.deploy import (RULES_PREFIX, WriteResult, block_lines, guarded_block_write,
                           guarded_delete, guarded_write, read_text, resolve_instruction_file)
 from fwlib.state import State
+from fwlib.summary import DOCS_DIR, SUMMARY_MAX, _cut, _first_sentence, summary  # noqa: F401
 
-DOCS_DIR = Path("docs") / "ai-context"
 DOC_TYPES = ("fact", "rule", "incident")  # == candidates.LAYER_TYPES["projects"] (no import: cycle)
 DEPRECATED_DIR = "deprecated"
-SUMMARY_MAX = 80
 DOC_INDEX_PREAMBLE = (
     "# AI 컨텍스트 문서 목차\n\n"
     "front-wiki가 배포한 이 앱의 사실·규칙·사건. 설계·판단·질문 전에 주제 섹션을 훑고 해당 쪽을 연다.")
@@ -56,52 +55,6 @@ def doc_rel(type_: str, slug: str) -> str:
 
 def doc_path(root: Path, type_: str, slug: str) -> Path:
     return Path(root) / doc_rel(type_, slug)
-
-
-def summary(body: str) -> str:
-    """First sentence of the `## 요지` section, cut at a word boundary with `…` when longer
-    than SUMMARY_MAX chars; `-` if absent."""
-    lines = body.split("\n")
-    try:
-        start = next(i for i, line in enumerate(lines) if line.strip() == "## 요지")
-    except StopIteration:
-        return "-"
-    paragraph = []
-    for line in lines[start + 1:]:
-        if line.startswith("#"):
-            break
-        if not line.strip():
-            if paragraph:
-                break
-            continue
-        paragraph.append(line.strip())
-    text = _first_sentence(" ".join(paragraph)).strip()
-    if len(text) > SUMMARY_MAX:
-        text = _cut(text, SUMMARY_MAX)
-    return text or "-"
-
-
-def _first_sentence(text: str) -> str:
-    """Up to the first sentence end. A dot inside a code span (`acme.isAvailable`) or one
-    not followed by a space (`_app.page`, `v1.5`) does not end the sentence."""
-    in_code = False
-    for i, char in enumerate(text):
-        if char == "`":
-            in_code = not in_code
-        elif char in ".。" and not in_code and (i + 1 == len(text) or text[i + 1].isspace()):
-            return text[:i + 1]
-    return text
-
-
-def _cut(text: str, limit: int) -> str:
-    """At most `limit` chars, cut at a word boundary with a trailing `…`; a code span left
-    open by the cut is dropped so the line never ends inside backticks."""
-    cut = text[:limit - 1]
-    if " " in cut:
-        cut = cut[:cut.rindex(" ")]
-    if cut.count("`") % 2:
-        cut = cut[:cut.rindex("`")]
-    return cut.rstrip(" ,(·") + "…"
 
 
 def _scope_paths(meta: dict) -> str:

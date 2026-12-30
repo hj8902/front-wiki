@@ -34,7 +34,7 @@ Bash
 Edit / Write / NotebookEdit
 - generated files: the project's `generated` patterns, or `src/api-generated/<server>/types/` when
   it names none. They come from the generator
-- copies front-wiki deploys (`docs/ai-context/`, `.claude/rules/fw-*.md`, `~/.claude/wiki/`):
+- copies front-wiki deploys (`docs/ai-context/`, `.claude/rules/fw-*.md`, `.claude/docs/fw/`, `~/.claude/wiki/`):
   the source is the front-wiki page, changed through `scripts/candidates.py`
 
 Starting a session (`mcp__ccd_session__start_session` with a brief)
@@ -68,7 +68,7 @@ SCRIPTS = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(SCRIPTS)
 sys.path.insert(0, SCRIPTS)
 
-from fwlib import projects  # noqa: E402
+from fwlib import copied, projects  # noqa: E402
 
 PROJECTS_DIR = os.path.join(ROOT, "projects")  # the projects this checkout deploys to; absent on a reader's machine
 
@@ -94,7 +94,7 @@ _BRANCH_READS = re.compile(r"^(?:-[a-zA-Z]*[dDmMcCarlv][a-zA-Z]*|--(?:list|delet
                            r"show-current|contains|no-contains|merged|no-merged|points-at|format|sort|"
                            r"set-upstream-to|unset-upstream|edit-description|verbose|column).*)$")
 _GENERATED = r"/src/api-generated/[^/]+/types/"  # for a project that names no `generated`
-_DEPLOYED = re.compile(r"/docs/ai-context/|/\.claude/rules/fw-[^/]+\.md$|/\.claude/wiki/")
+_DEPLOYED = re.compile(r"/docs/ai-context/|/\.claude/rules/fw-[^/]+\.md$|/\.claude/wiki/|/\.claude/docs/fw/")
 
 R_HOOKS = ("커밋 훅을 건너뛰지 않는다 (%s). 훅이 실패하면 원인을 고친다. "
            "훅이 Node 버전 때문에 안 돌면 PATH에 맞는 Node를 넣어 다시 실행한다.")
@@ -107,7 +107,7 @@ R_MERGE = ("머지는 사용자가 지시했을 때만 한다. 이 턴에 사용
            "`FW_ALLOW_MERGE=1`을 붙여 다시 실행한다. 아니면 머지하지 않고 PR 상태만 보고한다.")
 R_BRANCH = ("이 프로젝트(%s)의 새 브랜치 이름은 `%s` 형식이어야 한다 (`%s`는 맞지 않는다). 코드를 고치기 전에 "
             "티켓을 먼저 만들고 그 키로 브랜치·워크트리를 만든다%s. "
-            "이 순서는 front-wiki의 `persona/persona.md`에 있다. 아직 읽지 않았다면 지금 읽는다. "
+            "이 순서는 `%s`에 있다. 아직 읽지 않았다면 지금 읽는다. "
             "코드를 읽기만 할 임시 워크트리는 `--detach`로 만든다. 사용자가 이 턴에 다른 이름을 "
             "지시했다면 명령 앞에 `FW_ALLOW_BRANCH=1`을 붙여 다시 실행한다.")
 R_BRANCH_SKILL = ": `/%s` 스킬의 절차를 따른다(티켓 제목은 사용자에게 확인받는다)"
@@ -124,7 +124,10 @@ _PERSONA = "persona/persona.md"
 R_GENERATED = ("생성된 파일(`%s`)은 손으로 고치지 않는다. "
                "생성기를 다시 돌린다. 스펙에 없는 값이면 BE에 확인한다.")
 R_DEPLOYED = ("front-wiki 배포본은 손으로 고치지 않는다 (해시로 추적해 다음 sync가 막힌다). "
-              "front-wiki에서 본문(_local/bodies/<id>.md)을 고쳐 scripts/candidates.py approve로 다시 내보낸다.")
+              "front-wiki에서 본문(_local/bodies/<id>.md)을 고쳐 scripts/candidates.py approve로 다시 내보낸다. "
+              "`.claude/docs/fw/`는 front-wiki의 파일을 고친 뒤 scripts/release.py로 다시 복사한다.")
+R_DEPLOYED_COPY = ("이 파일은 위키 관리자가 한곳에서 고쳐 내려보내는 사본이라 여기서 고치지 않는다. 여기서 고치면 "
+                   "다음 배포 때 되돌아간다. 바꿀 내용이 있으면 고치지 말고 사용자에게 알려 관리자에게 전하게 한다.")
 
 
 def _existing(path: str) -> str:
@@ -271,7 +274,7 @@ def check_bash(command: str, cwd: str) -> Optional[str]:
         for project in about:
             if not project.branch_ok(name):
                 skill = R_BRANCH_SKILL % project.work_skill if project.work_skill else ""
-                return R_BRANCH % (project.key, project.branch_name, name, skill)
+                return R_BRANCH % (project.key, project.branch_name, name, skill, _short(os.path.join(ROOT, _PERSONA)))
     if _NO_VERIFY.search(cmd):
         return R_HOOKS % "--no-verify"
     if _COMMIT_N.search(cmd):
@@ -303,7 +306,7 @@ def check_path(path: str) -> Optional[str]:
             if projects.search(pattern, path):
                 return R_GENERATED % pattern
     if _DEPLOYED.search(path):
-        return R_DEPLOYED
+        return R_DEPLOYED_COPY if copied.app_of(ROOT) else R_DEPLOYED
     return None
 
 
@@ -411,4 +414,6 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    from fwlib import copied
+    sys.exit(0 if copied.superseded(__file__) else main())

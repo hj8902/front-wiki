@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Bring this machine's front-wiki up to date. The work skills run it when a new feature starts.
+"""Bring this machine's front-wiki up to date. Run by hand.
 
     python3 -I scripts/update.py
 

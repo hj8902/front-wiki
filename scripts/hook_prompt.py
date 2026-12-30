@@ -47,7 +47,7 @@ from pathlib import Path
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from fwlib import ask, frontmatter, projects, repo  # noqa: E402
+from fwlib import ask, copied, frontmatter, projects, repo  # noqa: E402
 
 REPO_DIR = Path(__file__).resolve().parent.parent
 THRESHOLD = 10.0   # BM25 of the best page; one-word commands score 4-8, real questions 12-30
@@ -176,7 +176,7 @@ def openable(page: ask.Page, cwd: str, repo_dir: Path = REPO_DIR,
         copy = Path(claude_dir) / "wiki" / page.type / ("%s.md" % page.slug)
         if copy.exists():
             return str(copy).replace(str(Path.home()), "~", 1)
-    return str(Path(repo_dir) / page.path)
+    return str((copied.app_of(repo_dir) or Path(repo_dir)) / page.path)
 
 
 def context_for(prompt: str, key: str, repo_dir: Path = REPO_DIR, cwd: str = "") -> str:
@@ -216,6 +216,8 @@ def pipeline_lines(cwd: str, repo_dir: Path = REPO_DIR) -> str:
     """What waits for a tally, a digest, an approval or a push, for a session whose folder is front-wiki itself
     (the session that owns the tally). On the owner's machine a work session in a company repo never
     sees it; on any other machine nobody opens front-wiki, so a project's session gets it."""
+    if copied.app_of(repo_dir):  # a project's copy: pages are gathered and approved in front-wiki only
+        return ""
     here = os.path.realpath(cwd) if cwd else ""
     from fwlib import candidates, pipeline, publish
     try:
@@ -274,4 +276,6 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    from fwlib import copied
+    sys.exit(0 if copied.superseded(__file__) else main())
