@@ -83,6 +83,7 @@ _PR_CREATE = re.compile(r"\bgh\s+pr\s+create\b([^|;&]*)")
 _BASE = re.compile(r"(?:--base|-B)[=\s]+[\"']?([^\s\"']+)")
 _HEAD = re.compile(r"\s(?:--head|-H)[=\s]+[\"']?([^\s\"';&|]+)")
 _PR_NAMED = re.compile(r"\bpr\s+edit\b(?:\s+[^\s-]|.*?(?:\s\d+(?=\s|$)|/pull/\d+))")  # `gh pr edit 12`, `… edit <branch>`
+_PR_URL = re.compile(r"[\"']https?://[^\s\"']+/pull/\d+[^\s\"']*[\"']")  # a quoted text that is only a PR's address
 _TRUNKS = {"main", "master", "develop"}
 _PR_TITLED = re.compile(r"\bgh\s+pr\s+(create|edit)\b")
 _TITLE = re.compile(r"(?:\s--title|\s-t)[=\s]+(\"(?:[^\"\\]|\\.)*\"|'[^']*'|[^\s;&|]+)")
@@ -333,13 +334,15 @@ def _heads(cmd: str, cwd: str) -> List[str]:
     [] when one cannot be told (a PR named by its number or branch, a branch switched to in the same command,
     a trunk): the checks then run."""
     found, here = [], None
-    plain = _INERT.sub(_blank, cmd)  # same length: a quoted text neither ends a call nor names a PR
+    plain = _INERT.sub(_blank, cmd)  # same length: a quoted text does not end a call
     for call in _PR_CALL.finditer(plain):
-        named = _HEAD.search(cmd[call.start():call.end()])
+        written = cmd[call.start():call.end()]
+        named = _HEAD.search(written)
         if named:
             found.append(named.group(1).split(":")[-1])
             continue
-        if _PR_NAMED.search(call.group(0)) or _switches(plain):
+        by_url = re.search(r"\bpr\s+edit\b", written) and _PR_URL.search(written)
+        if by_url or _PR_NAMED.search(call.group(0)) or _switches(plain):
             return []
         if here is None:
             here = _branch_at(_works_in(cmd, cwd))
@@ -355,7 +358,7 @@ def _switches(cmd: str) -> bool:
         words, at = _args(call.group(1)), 0
         while at < len(words) and words[at].startswith("-"):
             at += 2 if words[at] in ("-C", "-c", "--git-dir", "--work-tree") else 1
-        if words[at:at + 1] == ["switch"] or (words[at:at + 1] == ["checkout"] and "--" not in words):
+        if words[at:at + 1] == ["switch"] or (words[at:at + 1] == ["checkout"] and "--" not in words[:-1]):
             return True
     return False
 

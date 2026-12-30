@@ -101,7 +101,7 @@ python3 -I .claude/docs/fw/scripts/candidates.py approve <id> --body $R/bodies/<
 승인한 것은 다시 묻지 않고 PR까지 올린다.
 
 1. `publish.py status`에서 이 프로젝트 줄의 `top`(문서 워크트리)·`paths`·`dirty`·`unpushed`를 읽는다. 둘 다 0이면 7번으로 간다.
-2. `sync.py --key <key> --pull --apply`로 한 번 더 `main`에 맞춘다. `conflict`나 `blocked`가 나오면 멈춘다.
+2. `sync.py --key <key> --pull --apply`로 한 번 더 `main`에 맞춘다. `conflict`나 `blocked`가 나오면 멈춘다. `ai-context`에서 이미 푸시한 커밋은 고쳐 쓰지(`git commit --amend`) 않는다. 무엇이 머지됐는지 그 커밋으로 가리기 때문이다.
 3. **티켓과 PR 대상 브랜치는 이 프로젝트의 작업 스킬 규칙을 따른다**(`fw-project.json`의 `work_skill`). 추측으로 정하지 않는다.
 4. `git -C <top> add <paths>`만 스테이징하고(`paths`는 쉼표로 이어져 나온다. 빈칸으로 나눠 적는다) 작업 스킬의 커밋 형식으로 커밋한다. 훅을 건너뛰지 않는다. 훅이 의존성을 찾지 못하면 작업 스킬의 설치 절차를 그 워크트리에서 돌린다. 커밋한 뒤 `sync.py --key <key>`가 전부 `unchanged`인지 본다.
 5. `git -C <top> push origin HEAD:refs/heads/<티켓 브랜치>`. `ai-context` 브랜치는 올리지 않는다. 컴퓨터마다 따로 있는 브랜치라 서로 덮게 된다.

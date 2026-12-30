@@ -330,12 +330,21 @@ class _Pull:
 _CHANGE = re.compile(r":\d+ \d+ [0-9a-f]+ ([0-9a-f]+) [A-Z]\0([^\0]+)\0")
 
 
-def merged_prs(top: Path) -> List[Tuple[str, str]]:
+def _github(top: Path, root: Path) -> str:
+    """`host/owner/name` to ask `gh` about: the project's own `remote` first, because `origin` may
+    name an SSH alias instead of the host."""
+    try:
+        said = projects.load(root / projects.CONFIG).remote
+    except projects.ConfigError:
+        said = ""
+    return said or projects.remote_of(top)
+
+
+def merged_prs(remote: str) -> List[Tuple[str, str]]:
     """(last commit of the PR, the commit it became) of this person's merged PRs, from GitHub.
 
-    An error stops the caller: guessing from the files may undo what somebody put back. A remote that
-    is a path has no PRs."""
-    remote = projects.remote_of(top)
+    An error stops the caller: guessing from the files may undo what somebody put back. A remote whose
+    host has no dot (a path) is not asked."""
     if "." not in remote.split("/")[0]:
         return []
     command = ["gh", "pr", "list", "--repo", remote, "--state", "merged", "--author", "@me", "--limit", "100",
@@ -362,10 +371,10 @@ def _apart(top: Path, commit: str, since: Sequence[str]) -> Optional[Tuple[str, 
     return (head, became) if said else None
 
 
-def last_landed(top: Path, commit: str) -> Tuple[str, ...]:
+def last_landed(top: Path, commit: str, remote: str) -> Tuple[str, ...]:
     """(our newest commit in it, the commit it became) of the branch's newest merged PR, for `landed`;
     () when there is none. A PR may end in a commit we never had: a conflict was solved on its branch."""
-    new = [(head, became) for head, became in merged_prs(top) if became
+    new = [(head, became) for head, became in merged_prs(remote) if became
            and _try(top, "merge-base", "--is-ancestor", became, commit) is not None
            and _try(top, "merge-base", "--is-ancestor", became, "HEAD") is None]
     unknown = [head for head, _ in new if _try(top, "cat-file", "-e", head) is None]
@@ -407,7 +416,7 @@ def landed(top: Path, commit: str, paths: Sequence[str] = (), since: Sequence[st
     return ours <= there
 
 
-def _move_up(top: Path, commit: str) -> Sequence[str]:
+def _move_up(top: Path, commit: str, remote: str) -> Sequence[str]:
     """Bring the worktree's branch to main when nothing of ours is missing there.
 
     A PR merged by squash leaves the branch apart from main though the files are the same, and
@@ -424,7 +433,7 @@ def _move_up(top: Path, commit: str) -> Sequence[str]:
         return ()
     if _try(top, "merge-base", "--is-ancestor", commit, "HEAD") is not None:
         return ()
-    since = last_landed(top, commit)
+    since = last_landed(top, commit, remote)
     if touched or not landed(top, commit, since=since):
         return since  # something of ours is still waiting for its PR
     merged = _try(top, "commit-tree", commit + "^{tree}", "-p", "HEAD", "-p", commit, "-m", "Merge main")
@@ -472,7 +481,7 @@ def pull(key: str, projects_dir: Path, state: State, dry_run: bool, local_dir: P
     base = last or git(top, "merge-base", "HEAD", commit).strip()
     base_tree = _tree(top, base, prefix)
     if not dry_run:
-        since = list(_move_up(top, commit))
+        since = list(_move_up(top, commit, _github(top, root)))
         known = load_landed(local_dir)
         if since != known.get(key, []):
             candidates._write(local_dir / LANDED_FILE, json.dumps(dict(known, **{key: since}), indent=1, sort_keys=True) + "\n")

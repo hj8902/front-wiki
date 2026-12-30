@@ -131,7 +131,7 @@ class TwoMachines(unittest.TestCase):
         git(self.admin, "commit", "-q", "-m", "init")
         git(self.admin, "push", "-q", "origin", "main")
         self.prs = []  # what GitHub knows: (last commit of the PR, the commit it became)
-        asked = mock.patch.object(incoming, "merged_prs", lambda _top: list(self.prs))
+        asked = mock.patch.object(incoming, "merged_prs", lambda _remote: list(self.prs))
         asked.start()
         self.addCleanup(asked.stop)
         self.a = Machine(self.tmp, "a", self.remote, owner=True)
@@ -358,7 +358,7 @@ class TwoMachines(unittest.TestCase):
         self.edit_main(lambda docs: (docs / "fact" / "base.md").write_text("main", encoding="utf-8"))
         head, synced = git(self.a.tree, "rev-parse", "HEAD"), (self.a.local / "synced.json").read_text()
 
-        def silent(_top):
+        def silent(_remote):
             raise incoming.GitError("gh auth login")
         with mock.patch.object(incoming, "merged_prs", silent):
             code, out = self.a.pull()
@@ -565,9 +565,19 @@ class TwoMachines(unittest.TestCase):
 class AskGithubTest(unittest.TestCase):
     def ask(self, remote, **answer):
         done = subprocess.CompletedProcess([], answer.pop("code", 0), answer.pop("out", "[]"), answer.pop("err", ""))
-        with mock.patch.object(incoming.projects, "remote_of", return_value=remote), \
-                mock.patch.object(incoming.subprocess, "run", return_value=done, **answer) as run:
-            return incoming.merged_prs(Path("/x")), run
+        with mock.patch.object(incoming.subprocess, "run", return_value=done, **answer) as run:
+            return incoming.merged_prs(remote), run
+
+    def test_the_projects_own_remote_comes_before_an_ssh_alias(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            git(root, "init", "-q")
+            git(root, "remote", "add", "origin", "git@github.com-work:acme/front.git")
+            self.assertEqual(incoming._github(root, root), "github.com-work/acme/front")
+            (root / ".claude").mkdir()
+            (root / ".claude" / "fw-project.json").write_text(
+                '{"key": "acme-shop", "remote": "https://github.com/acme/front"}', encoding="utf-8")
+            self.assertEqual(incoming._github(root, root), "github.com/acme/front")
 
     def test_reads_the_merged_prs(self):
         found, run = self.ask("github.example.com/acme/front", out=json.dumps(

@@ -259,6 +259,9 @@ class OneAppOfManyTest(unittest.TestCase):
         for command in (create + "-t 'add 3 things'", create + "-t x -b 'fix 3 things'", create + "-t x --milestone 3",
                         "git add src/checkout/a.ts && " + create + "-t x", "git checkout -- a.ts && " + create + "-t x"):
             self.assertIsNone(self.denied(command, "xyz-3"), command)
+        for command in ("git checkout abc-3 -- && " + create + "-t x",
+                        "gh pr edit --add-label x \"https://github.example.com/acme/front/pull/12\" --title 'fix: x'"):
+            self.assertIsNotNone(self.denied(command, "xyz-3"), command)
         body = create + "-t x -b \"first; line\nsecond & line\" --head "
         self.assertIsNotNone(self.denied(body + "abc-3", "xyz-3"))
         self.assertIsNone(self.denied(body + "xyz-3", "abc-3"))
