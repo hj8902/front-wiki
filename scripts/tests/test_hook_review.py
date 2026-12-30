@@ -301,6 +301,7 @@ class RecordTest(Base):
         paths = hr.places("레포: 워크트리 `~/r/wt` (앱 `apps/shop`)\n- 레포 규칙: /etc/x", "/cwd")
         self.assertEqual(paths[0], os.path.expanduser("~/r/wt"))
         self.assertEqual(paths[-1], "/cwd")
+        self.assertEqual(hr.places("같은 사본: /other/wt\n저장소: /mine/wt", "/cwd"), ["/mine/wt", "/cwd"])
 
     def test_falls_back_to_cwd(self):
         self.write("a.ts", "1\n")

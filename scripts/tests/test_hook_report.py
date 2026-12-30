@@ -130,8 +130,11 @@ class ReportHookTest(unittest.TestCase):
 
     def test_the_second_answer_is_never_the_whole_answer_again(self):
         for reason in (hr.R_ASK, hr.R_HEADS, hr.R_QUOTED, hr.R_ABSENT, hr.R_SESSION):
-            self.assertIn(hr.ONLY_NEW, reason)
             self.assertNotIn("다시 쓴다", reason)
+        self._write(user("고쳐줘"), tool("Edit"), result(), say(PLAIN))
+        self.assertIn(hr.ONLY_NEW, self._stop()["reason"])
+        self._write(user("질문"))  # a refused question has no answer on screen yet
+        self.assertNotIn(hr.ONLY_NEW, self._ask("대상 브랜치가 무엇인가요?")["hookSpecificOutput"]["permissionDecisionReason"])
 
     def test_subagents_and_broken_input_pass(self):
         self._write(user("질문"), say("어느 브랜치인가요?"))

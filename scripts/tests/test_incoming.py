@@ -271,6 +271,42 @@ class TwoMachines(unittest.TestCase):
             git(self.admin, "push", "-q", "origin", "main")
             self.assertEqual(self.a.pull()[0], 0)
 
+    def test_a_line_undone_on_main_after_our_squash_stays_undone(self):
+        self.shared()
+        folder = self.a.doc("base").parent
+        lines = ["%d번째 줄" % n for n in range(1, 31)]
+        self.edit_main(lambda docs: (docs / "fact" / "lines.txt").write_text("\n".join(lines), encoding="utf-8"))
+        self.a.pull()
+        ours = list(lines)
+        ours[2], ours[24] = "우리 3", "우리 25"
+        mine = folder / "lines.txt"
+        mine.write_text("\n".join(ours), encoding="utf-8")
+        self.a.publish("t-lines")
+        self.merge("t-lines")
+        ours[24], ours[9] = lines[24], "동료 10"
+        self.edit_main(lambda docs: (docs / "fact" / "lines.txt").write_text("\n".join(ours), encoding="utf-8"))
+        self.a.pull()
+        self.assertEqual(mine.read_text(encoding="utf-8"), "\n".join(ours))
+        self.assertEqual(git(self.a.tree, "status", "--porcelain"), "")
+        self.assertEqual(git(self.a.tree, "diff", "origin/main", "--", APP), "")
+
+    def test_a_file_removed_after_our_squash_is_still_to_be_sent(self):
+        self.shared()
+        gone = self.a.doc("base").parent / "gone.txt"
+        gone.write_text("x", encoding="utf-8")
+        self.a.publish("t-gone")
+        self.merge("t-gone")
+        git(self.a.tree, "fetch", "-q")
+        self.assertTrue(incoming.landed(self.a.tree, "origin/main", [APP]))
+        gone.unlink()
+        git(self.a.tree, "commit", "-qam", "gone")
+        self.assertFalse(incoming.landed(self.a.tree, "origin/main", [APP]))
+        git(self.admin, "rm", "-q", APP + "/docs/ai-context/fact/gone.txt")
+        git(self.admin, "commit", "-qm", "gone")
+        git(self.admin, "push", "-q", "origin", "main")
+        git(self.a.tree, "fetch", "-q")
+        self.assertTrue(incoming.landed(self.a.tree, "origin/main", [APP]))
+
     def test_two_open_prs_that_meet_in_the_index_are_solved_as_the_skill_says(self):
         self.shared()
         for machine, slug in ((self.a, "one"), (self.b, "two")):

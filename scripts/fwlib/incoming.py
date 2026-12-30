@@ -328,24 +328,34 @@ _CHANGE = re.compile(r":\d+ \d+ [0-9a-f]+ ([0-9a-f]+) [A-Z]\0([^\0]+)\0")
 
 
 def landed(top: Path, commit: str, paths: Sequence[str] = ()) -> bool:
-    """Whether every file HEAD changed (in `paths`) has already been on main as HEAD has it.
+    """Whether every file our commits touched (in `paths`) has been on main as HEAD has it.
 
     True after a squash merge, which leaves our commits out of main but not their content, also
-    when main went on changing the same files."""
+    when main went on changing the same files. A file we put back as it was (or took away again)
+    counts as landed only if main did not change it or came to the same state."""
     fork = (_try(top, "merge-base", "HEAD", commit) or "").strip()
-    if not fork:
-        return False
     raw = ("--raw", "--no-abbrev", "--no-renames", "-z")
-    ours = set(_CHANGE.findall(_try(top, "diff", *raw, fork, "HEAD", "--", *paths) or ""))
+    net = _try(top, "diff", *raw, fork, "HEAD", "--", *paths) if fork else None
+    # --ancestry-path: what was on the branch before it last took main in has been settled then
+    mine = _try(top, "log", *raw, "--format=", "--no-merges", "--ancestry-path", fork + "..HEAD", "--", *paths)
     theirs = _try(top, "log", *raw, "--format=", "--first-parent", "-m", fork + ".." + commit, "--", *paths)
-    return ours <= set(_CHANGE.findall(theirs or ""))
+    if net is None or mine is None or theirs is None:
+        return False
+    ours, there = set(_CHANGE.findall(net)), set(_CHANGE.findall(theirs))
+    settled = {name for _, name in ours} | ({name for _, name in _CHANGE.findall(mine)} - {name for _, name in there})
+    for blob, name in _CHANGE.findall(mine):  # newest first
+        if name not in settled:
+            settled.add(name)
+            ours.add((blob, name))
+    return ours <= there
 
 
 def _move_up(top: Path, commit: str) -> None:
     """Bring the worktree's branch to main when nothing of ours is missing there.
 
     A PR merged by squash leaves the branch apart from main though the files are the same, and
-    every later PR would then conflict in the index; that case takes a merge commit."""
+    every later PR would then conflict in the index; that case takes a merge commit whose files are
+    main's: merging line by line would bring back a line somebody has undone on main since."""
     if git(top, "branch", "--show-current").strip() != BRANCH:
         return  # somebody's own branch
     if git(top, "status", "--porcelain", "-uno").strip():
@@ -357,8 +367,8 @@ def _move_up(top: Path, commit: str) -> None:
         return
     if not landed(top, commit):
         return  # something of ours is still waiting for its PR
-    if _try(top, "merge", "-q", "--no-edit", "-X", "theirs", commit) is None:
-        _try(top, "merge", "--abort")
+    merged = git(top, "commit-tree", commit + "^{tree}", "-p", "HEAD", "-p", commit, "-m", "Merge main").strip()
+    git(top, "merge", "-q", "--ff-only", merged)
 
 
 def load_synced(local_dir: Path) -> Dict[str, str]:

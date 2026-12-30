@@ -288,6 +288,8 @@ def places(brief: str, cwd: str) -> List[str]:
     """Directories the brief may mean, best guess first."""
     labelled, others = [], []
     for text in brief.split("\n"):
+        if "같은 사본:" in text:
+            continue  # the other repository, whose review looks at the copy
         mark = _PLACE.search(text)
         for found in _PATH.finditer(text):
             near = mark is not None and found.start() > mark.start()
