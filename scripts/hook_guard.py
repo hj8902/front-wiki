@@ -13,7 +13,9 @@ project leaves out switches its check off.
 
 The projects a call is about (`targets`): the project of `cwd`, of every folder the command
 names (`cd <dir>`, `git -C <dir>`, a path that starts with `/` or `~`), and every project whose
-remote (`owner/name`) the command spells out, as in `gh pr create -R owner/name`.
+remote (`owner/name`) the command spells out, as in `gh pr create -R owner/name`. A command that
+starts with its one `cd` into another repository is about that repository, not about `cwd`; a PR
+command with `--repo` is about that repository only.
 
 Refused, each with a reason the session reads:
 
@@ -34,8 +36,8 @@ Bash
 Edit / Write / NotebookEdit
 - generated files: the project's `generated` patterns, or `src/api-generated/<server>/types/` when
   it names none. They come from the generator
-- copies front-wiki deploys (`docs/ai-context/`, `.claude/rules/fw-*.md`, `.claude/docs/fw/`, `~/.claude/wiki/`):
-  the source is the front-wiki page, changed through `scripts/candidates.py`
+- copies front-wiki deploys (`docs/ai-context/`, `.claude/rules/fw-*.md`, `.claude/docs/fw/` and beside it
+  `.claude/agents/code-reviewer.md` and `.claude/skills/context-*/SKILL.md`, `~/.claude/wiki/`): the source is the front-wiki page, changed through `scripts/candidates.py`
 
 Starting a session (`mcp__ccd_session__start_session` with a brief)
 - a brief that names a project's `work_skill` (`/<skill>`) but whose `cwd` is not in that
@@ -75,7 +77,7 @@ PROJECTS_DIR = os.path.join(ROOT, "projects")  # the projects this checkout depl
 
 _HEREDOC = re.compile(r"<<-?\s*(['\"]?)(\w+)\1.*?^\s*\2\s*$", re.S | re.M)
 _QUOTED = r"(?:\"(?:[^\"\\]|\\.)*\"|'[^']*')"
-_TEXT_ARG = re.compile(r"(\s-[a-zA-Z]*[mF]|\s--(?:message|title|body|notes|subject)(?:-file)?)[=\s]+" + _QUOTED)
+_TEXT_ARG = re.compile(r"(\s-[a-zA-Z]*[mF]|\s--(?:message|title|body|notes|subject)(?:-file)?)[=\s]*" + _QUOTED)
 _NO_VERIFY = re.compile(r"\bgit\b[^|;&\n]*--no-verify\b")
 _COMMIT_N = re.compile(r"\bgit\b[^|;&\n]*?\bcommit\b[^|;&\n]*?[ \t]-[a-zA-Z]*n[a-zA-Z]*(?=\s|$)")
 _HOOKS_PATH = re.compile(r"core\.hooksPath(?:\s*=|[\"']?\s+[\"']?[^\s\-\"'|;&])", re.I)
@@ -89,8 +91,11 @@ _PR_MERGE = re.compile(r"\bgh\s+pr\s+merge\b|/pulls/\d+/merge\b")
 _ALLOW_MERGE = re.compile(r"\bFW_ALLOW_MERGE=1\b")
 _ALLOW_BRANCH = re.compile(r"\bFW_ALLOW_BRANCH=1\b")
 _GIT = re.compile(r"\bgit\b([^|;&\n]*)")
+_SHELL_C = re.compile(r"\b(?:ba|z)?sh\s+(?:-\w+\s+)*-\w*c\s+(" + _QUOTED + ")")
+_INERT = re.compile(r"(?<!\S)#[^\n]*|\\.|" + _QUOTED, re.S)  # a comment, an escape, a quoted text
 # git where a command starts, so `grep "git branch" docs` is not a call
-_GIT_CALL = re.compile(r"(?:^|[;&|({`!\n]|\b(?:then|do|else|time|command|exec|env|sudo)\s)\s*"
+_GIT_CALL = re.compile(r"(?:^|[;&|({`!\n]|\b(?:if|elif|while|until|then|do|else|time|command|exec|env|sudo|nohup|"
+                       r"timeout\s+(?:-\S+\s+)*\d\S*)\s)\s*"
                        r"(?:\w+=(?:" + _QUOTED + r"|[^\s;&|]*)\s+)*(?:/\S*/)?git\b([^|;&\n]*)")
 _BRANCH_FLAGS = {"worktree": ("-b", "-B"), "checkout": ("-b", "-B"),
                  "switch": ("-c", "-C", "--create", "--force-create")}
@@ -100,7 +105,7 @@ _BRANCH_READS = re.compile(r"^(?:-[a-zA-Z]*[dDmMcCarluv][a-zA-Z]*|--(?:list|dele
 _GENERATED = r"/src/api-generated/[^/]+/types/"  # for a project that names no `generated`
 _DEPLOYED = re.compile(r"/docs/ai-context/|/\.claude/rules/fw-[^/]+\.md$|/\.claude/wiki/|/\.claude/docs/fw/")
 # copied next to `.claude/docs/fw/` by scripts/release.py; the same names without that folder are not copies
-_COPIED = re.compile(r"^(.*/\.claude)/(?:agents/code-reviewer\.md|skills/context-review/SKILL\.md)$")
+_COPIED = re.compile(r"^(.*/\.claude)/(?:agents/code-reviewer\.md|skills/context-(?:review|digest)/SKILL\.md)$")
 
 R_HOOKS = ("커밋 훅을 건너뛰지 않는다 (%s). 훅이 실패하면 원인을 고친다. "
            "훅이 Node 버전 때문에 안 돌면 PATH에 맞는 Node를 넣어 다시 실행한다.")
@@ -194,8 +199,36 @@ def _spelled(cmd: str, project) -> bool:
     return bool(name) and re.search(r"(?<![\w.-])%s(?![\w-])" % re.escape(name), cmd, re.I) is not None
 
 
+_CD = re.compile(r"(?:^|[;&|(\n])\s*cd\s+(" + _QUOTED + r"|[^\s;&|]+)")
+_GH_REPO = re.compile(r"\bgh\s+pr\s+(?:create|edit)\b[^|;&]*?\s(?:--repo|-R)[=\s]+[\"']?(?:[^\s/\"']+/)?([^\s/\"']+/[^\s/\"']+)")
+
+
+def _works_in(cmd: str, cwd: str) -> str:
+    """The folder a command runs in: where its one leading `cd` goes when that is a repository, else `cwd`.
+
+    A session of one project may do its share in another repository; the first project's rules are
+    not about that."""
+    first = re.match(r"\s*cd\s+(" + _QUOTED + r"|[^\s;&|]+)\s*(?:&&|;|\n)", cmd)
+    if first is None or len(_CD.findall(cmd)) != 1:
+        return cwd
+    place = first.group(1).strip("\"'")
+    if "$" in place or "`" in place:
+        return cwd
+    place = os.path.normpath(os.path.join(cwd or "/", os.path.expanduser(place)))
+    return place if os.path.isdir(place) and projects.prefix_of(place) is not None else cwd
+
+
+def _pr_projects(cmd: str, about: list) -> list:
+    """`about` without the projects of other repositories when the PR command names its `--repo`."""
+    named = _GH_REPO.search(cmd)
+    if named is None:
+        return about
+    return [p for p in about if not p.remote or p.remote.split("/", 1)[-1] == named.group(1).lower()]
+
+
 def targets(cmd: str, cwd: str) -> list:
     """The projects a command is about (see the module text)."""
+    cwd = _works_in(cmd, cwd)
     found = list(projects_at(cwd))
     for folder in _named_folders(cmd, cwd):
         found += projects_at(folder)
@@ -226,11 +259,18 @@ def _args(text: str) -> list:
     return words
 
 
+def _blank(text) -> str:
+    """The quoted text or comment as filler of the same length; one that runs a command inside stays."""
+    found = text.group(0)
+    return found if found[0] == '"' and ("$(" in found or "`" in found) else "_" * len(found)
+
+
 def new_branches(cmd: str) -> list:
     """Names of the branches the git calls in `cmd` would create."""
+    cmd = _SHELL_C.sub(lambda m: "\n%s\n" % m.group(1)[1:-1], cmd)
     names = []
-    for call in _GIT_CALL.finditer(cmd):
-        words = _args(call.group(1))
+    for call in _GIT_CALL.finditer(_INERT.sub(_blank, cmd)):
+        words = _args(cmd[call.start(1):call.end(1)])
         at = 0  # git's own options come before the subcommand: -C <dir>, -c <k=v>, --no-pager
         while at < len(words) and words[at].startswith("-"):
             at += 2 if words[at] in ("-C", "-c", "--git-dir", "--work-tree") else 1
@@ -298,11 +338,11 @@ def check_bash(command: str, cwd: str) -> Optional[str]:
     if create:
         base = _BASE.search(create.group(1))
         given = base.group(1) if base else None
-        for project in about:
+        for project in _pr_projects(cmd, about):
             if not project.base_ok(given):
                 return R_BASE % (project.key, project.pr_base, "--base %s" % given if given else "--base 없음")
     if titled:
-        for project in about:
+        for project in _pr_projects(cmd, about):
             why = bad_title(command, project)
             if why:
                 return R_TITLE % (project.key, project.pr_title, why)

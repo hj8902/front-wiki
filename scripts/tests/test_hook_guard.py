@@ -189,6 +189,25 @@ class BranchTest(unittest.TestCase):
                         "(git switch -c scan)", "ls\ngit switch -c scan", "git switch \\\n  -c scan"):
             self.assertIn("새 브랜치 이름", self.denied(command, SHOP_WORKTREE) or "", command)
 
+    def test_calls_behind_a_wrapper_are_found_and_quoted_words_are_not(self):
+        for command in ("if git checkout -b bad; then :; fi", "timeout 10 git switch -c bad", "bash -c \"git checkout -b bad\"",
+                        "sh -lc 'cd /x && git switch -c bad'", "# don't\ngit checkout -b bad\necho 'x'"):
+            self.assertEqual(hg.new_branches(hg.strip_texts(command)), ["bad"], command)
+        for command in ('grep -rnE "git switch|git branch" docs', 'grep "a; git switch -c x" f', 'echo "if git switch -c x"'):
+            self.assertEqual(hg.new_branches(hg.strip_texts(command)), [], command)
+        self.assertIn("--no-verify", self.denied('git commit -m"a\nb" --no-verify') or "")
+
+    def test_the_share_done_in_another_repository_follows_that_repository(self):
+        pr = "gh pr create --base main --title 'feat: x' --body a"
+        self.assertIn("대상 브랜치", self.denied(pr, SHOP) or "")
+        self.assertIsNone(self.denied("cd %s && %s" % (DESK, pr), SHOP))
+        self.assertIsNone(self.denied("cd %s\n%s" % (PLAIN, pr), SHOP))
+        self.assertIsNone(self.denied("gh pr create --repo acme/tools --base main --title 'feat: x' --body a", SHOP))
+        self.assertIn("브랜치 이름", self.denied("cd %s && git switch -c feature/x" % DESK, NOTES) or "")
+        for command in ("cd %s && %s" % (SHOP, pr), "cd %s/apps/shop && cd .. && %s" % (DESK, pr), "cd $X && " + pr,
+                        "gh pr create --repo github.example.com/acme/front --base main --title 'feat: x' --body a"):
+            self.assertIn("대상 브랜치", self.denied(command, SHOP) or "", command)
+
     def test_other_repos_and_the_flag_pass(self):
         self.assertIsNone(self.denied("git checkout -b feat/order-history", NOTES))
         self.assertIsNone(self.denied("git checkout -b anything", hg.ROOT))
