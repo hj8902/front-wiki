@@ -7,7 +7,8 @@
     python3 -I scripts/pipeline.py status
 
 In a project's copy the queue is in the repository's `.git/front-wiki/`; on a machine that uses a
-front-wiki checkout the copy hands the command over to it.
+front-wiki checkout the copy hands the command over to it. A copy has no tally: `digested` is the
+last step of `/context-digest`, and sessions of that repository are shown what waits.
 
 `add` is the last step of a work skill's `done` (the ticket key is the id). `tallied` is the last
 step of `/gap-tally`, `digested` the last step of `/wiki-digest`. Each refuses until the step
@@ -66,7 +67,7 @@ def main(argv=None) -> int:
             closed = pipeline.digested(args.local_dir, lambda: _extract(args.local_dir))
             print("digested %d: %s" % (len(closed), ", ".join(closed) or "-"))
         else:
-            out = pipeline.lines(args.local_dir)
+            out = pipeline.lines(args.local_dir, "/context-digest" if copied.app_of(ROOT) else "/wiki-digest")
             print("\n".join(out) if out else "nothing waiting")
         return 0
     except (ValueError, OSError, subprocess.CalledProcessError) as exc:

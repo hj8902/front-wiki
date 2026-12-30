@@ -1,7 +1,7 @@
 """The one-line summary of a page, and where a project keeps its pages.
 
-Apart from `fwlib/docs.py` so that reading pages (`fwlib/ask.py`) needs none of the code that writes
-them: a project's copy (`fwlib/release.py`) carries the reading half only.
+Apart from `fwlib/docs.py` so that a lookup (`fwlib/ask.py`), which runs on every prompt, loads none of
+the code that writes pages.
 """
 from __future__ import annotations
 

@@ -200,7 +200,8 @@ def _spelled(cmd: str, project) -> bool:
 
 
 _CD = re.compile(r"(?:^|[;&|(\n])\s*cd\s+(" + _QUOTED + r"|[^\s;&|]+)")
-_GH_REPO = re.compile(r"\bgh\s+pr\s+(?:create|edit)\b[^|;&]*?\s(?:--repo|-R)[=\s]+[\"']?(?:[^\s/\"']+/)?([^\s/\"']+/[^\s/\"']+)")
+_PR_CALL = re.compile(r"\bgh\s+pr\s+(?:create|edit)\b[^|;&\n]*")
+_GH_REPO = re.compile(r"\s(?:--repo|-R)[=\s]+[\"']?(?:[\w.-]+/)?([\w.-]+/[\w.-]+)")
 
 
 def _works_in(cmd: str, cwd: str) -> str:
@@ -219,11 +220,12 @@ def _works_in(cmd: str, cwd: str) -> str:
 
 
 def _pr_projects(cmd: str, about: list) -> list:
-    """`about` without the projects of other repositories when the PR command names its `--repo`."""
-    named = _GH_REPO.search(cmd)
-    if named is None:
+    """`about` without the projects of other repositories, when every PR command here names its `--repo`."""
+    named = [_GH_REPO.search(call) for call in _PR_CALL.findall(cmd)]
+    if not named or None in named:
         return about
-    return [p for p in about if not p.remote or p.remote.split("/", 1)[-1] == named.group(1).lower()]
+    repos = {re.sub(r"\.git$", "", found.group(1).lower()) for found in named}
+    return [p for p in about if not p.remote or p.remote.split("/", 1)[-1].lower() in repos]
 
 
 def targets(cmd: str, cwd: str) -> list:

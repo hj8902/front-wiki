@@ -19,7 +19,9 @@ Under the app folder:
 """
 from __future__ import annotations
 
+import fnmatch
 import json
+import subprocess
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Dict, List, Optional
@@ -93,18 +95,30 @@ def merged_settings(current: Optional[str]) -> str:
     return json.dumps(settings, ensure_ascii=False, indent=2) + "\n"
 
 
-def common_rules(wiki_dir: Path) -> str:
+def _tracked(app: Path) -> List[str]:
+    """Every tracked file of the repository `app` is in; [] outside one."""
+    done = subprocess.run(["git", "-C", str(app), "ls-files", "-z", "--full-name", ":/"], capture_output=True, text=True)
+    return [f for f in done.stdout.split("\0") if f] if done.returncode == 0 else []
+
+
+def _concerns(paths: List[str], tracked: List[str]) -> bool:
+    """Whether each glob names a file the repository tracks: a rule about files it does not keep misleads there."""
+    return all(any(fnmatch.fnmatch("/" + f, "*/" + glob.lstrip("/")) for f in tracked) for glob in paths)
+
+
+def common_rules(wiki_dir: Path, tracked: List[str]) -> str:
     """The always-on lines, as a rules file: people who use the copy have no global block.
 
     A page for certain files is one line here too, not a rules file of its own: its globs are about
-    the repository root, and a rules file in the app folder never matches a file above that folder."""
+    the repository root, and a rules file in the app folder never matches a file above that folder. It is left out where the repository has no such file."""
     ask = ("설계·판단·질문 전에 이 앱 폴더에서 `python3 -I %s/scripts/ask.py \"<질문>\"`를 돌려 상위 쪽을 연다 "
            "(주제별 목차: `%s/wiki/index.md`)." % (copied.PLACE.as_posix(), copied.PLACE.as_posix()))
     lines = [ask] + [sync._page_line(slug, meta, body) for slug, _rel, meta, body in sync._wiki_pages(wiki_dir)
                      if meta.get("status") == "approved" and meta.get("always")]
     lines += ["`%s` 파일을 고칠 때: %s" % ("`, `".join(sync._paths(meta)), summary.summary(body, 200))
               for _slug, _rel, meta, body in sync._wiki_pages(wiki_dir)
-              if meta.get("status") == "approved" and sync._paths(meta) and not meta.get("always")]
+              if meta.get("status") == "approved" and sync._paths(meta) and not meta.get("always")
+              and _concerns(sync._paths(meta), tracked)]
     return "# 모든 작업에 적용하는 규칙\n\n" + "\n".join("- " + line for line in lines) + "\n"
 
 
@@ -134,7 +148,7 @@ def plan(repo_dir: Path, app: Path, version: Dict[str, str]) -> Dict[str, str]:
         files[".claude/agents/" + name] = read("agents/" + name)
     for name in SKILLS:
         files[".claude/skills/%s/SKILL.md" % name] = read("skills/%s/SKILL.md" % name)
-    files[COMMON.as_posix()] = common_rules(repo_dir / "wiki")
+    files[COMMON.as_posix()] = common_rules(repo_dir / "wiki", _tracked(app))
     settings = app / SETTINGS
     files[SETTINGS.as_posix()] = merged_settings(settings.read_text(encoding="utf-8") if settings.is_file() else None)
     return files

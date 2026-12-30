@@ -144,7 +144,7 @@ def skill_issue(top: Path, rel: str, skill: str, ref: str, skills_dir: Path) -> 
     return "작업 스킬 %s이 %s와 다름(%d줄)" % (skill, ref, differ)
 
 
-def _target(name: str, top: Path, paths: List[str]) -> Optional[dict]:
+def _target(name: str, top: Path, paths: List[str], owner: bool = True) -> Optional[dict]:
     dirty = _git(top, "status", "--porcelain", "--", *paths)
     if dirty is None:
         return None  # not a git checkout: nothing to publish from here
@@ -154,7 +154,7 @@ def _target(name: str, top: Path, paths: List[str]) -> Optional[dict]:
     return {"name": name, "top": str(top), "paths": paths, "branch": branch, "remote": remote,
             "dirty": len([line for line in dirty.splitlines() if line.strip()]),
             "unpushed": int((ahead or "0").strip() or 0),
-            "issues": _branch_issues(top, branch, remote)}
+            "issues": _branch_issues(top, branch, remote) if owner else []}
 
 
 def conflicts(local_dir: Path, key: str) -> List[str]:
@@ -188,18 +188,20 @@ def targets(repo_dir: Path, projects_dir: Optional[Path] = None,
             continue
         rel = os.path.relpath(os.path.realpath(str(deploy)), os.path.realpath(top))
         paths = [d if rel == "." else "%s/%s" % (rel, d) for d in DEPLOY_DIRS + DEPLOY_FILES]
-        found = _target(index.parent.name, Path(top), paths)
+        # `git add` stages nothing at all when one of its paths is neither there nor tracked.
+        paths = [p for p in paths if (Path(top) / p).exists() or _git(Path(top), "ls-files", "--", p)]
+        # Off the owner's machine the long-lived branch is never pushed, and the next digest brings it up to main.
+        found = _target(index.parent.name, Path(top), paths, owner)
         if found:
             try:
                 skill = projects.load(deploy / projects.CONFIG).work_skill
             except projects.ConfigError:
                 skill = ""
-            wrong = skill_issue(Path(top), rel, skill, str(meta.get("publish_skill") or "").strip(),
-                                skills_dir or SKILLS_DIR)
+            # With a copy the repository's skill is the one in use, whatever a person keeps besides.
+            wrong = None if copied.app_of(repo_dir) else skill_issue(
+                Path(top), rel, skill, str(meta.get("publish_skill") or "").strip(), skills_dir or SKILLS_DIR)
             if wrong:
                 found["issues"].append(wrong)
-            if not owner:  # the long-lived branch stays on this machine, and the next digest brings it up to main
-                found["issues"] = [i for i in found["issues"] if not i.startswith("원격에 ") and "머지됨" not in i]
             both = conflicts(local_dir, index.parent.name)
             if both:
                 found["issues"].append("main도 바꾼 쪽 %d개를 먼저 합쳐 승인한다(%s)" % (len(both), ", ".join(both)))

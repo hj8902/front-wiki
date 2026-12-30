@@ -106,8 +106,7 @@ class PublishTest(unittest.TestCase):
         (top / "src.ts").write_text("x\n", encoding="utf-8")  # outside the deployed folders
         left = publish.unpublished(self.repo)
         self.assertEqual([(t["name"], t["dirty"]) for t in left], [("acme-shop", 1)])
-        self.assertEqual(left[0]["paths"], ["apps/shop/docs/ai-context", "apps/shop/.claude/rules", "apps/shop/AGENTS.md",
-                                            "apps/shop/CLAUDE.md", "apps/shop/.claude/fw-project.json"])
+        self.assertEqual(left[0]["paths"], ["apps/shop/docs/ai-context"])  # only what `git add` can take
         self.assertIn("acme-shop(바뀐 파일 1)", publish.lines(self.repo)[0])
         self.assertIn("/wiki-publish", publish.lines(self.repo)[0])
 

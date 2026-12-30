@@ -61,13 +61,17 @@ def _slim(rec: dict) -> dict:
 
 def _process_file(meta: FileMeta, root: str, cursor: int, seen: set, repos_root: Path,
                   cands: List[RawCandidate], counters: Dict[str, int],
-                  known_dir: Optional[Path] = None) -> int:
+                  known_dir: Optional[Path] = None, at_root: Optional[Dict[str, tuple]] = None,
+                  entered: Optional[Dict[tuple, str]] = None, keys: Sequence[str] = ()) -> int:
     """Scan one transcript; returns the new cursor (last line read).
 
     The whole file is read every time: the `by_uuid` index and the user-turn
     ordinal need the lines before the cursor too. Lines at or before the cursor
     are only indexed; dedup and detection apply to lines after it.
+    `entered`: (root session, repository) -> the one of `keys` whose folder the session was in.
+    `at_root`: uuid of a candidate said at the root of a repository -> that pair.
     """
+    places: Dict[str, object] = {}
     by_uuid: Dict[str, dict] = {}
     turn = 0
     last = cursor
@@ -78,6 +82,11 @@ def _process_file(meta: FileMeta, root: str, cursor: int, seen: set, repos_root:
         uuid = rec.get("uuid")
         if uuid:
             by_uuid[uuid] = _slim(rec)
+        cwd = rec.get("cwd") or ""
+        if keys and cwd and cwd not in places:
+            places[cwd] = resolve(cwd, repos_root, known_dir)
+            if places[cwd].key in keys:
+                entered.setdefault((root, places[cwd].repo_root), places[cwd].key)
         if rec.get("type") != "user":
             continue
         turn += 1
@@ -93,8 +102,9 @@ def _process_file(meta: FileMeta, root: str, cursor: int, seen: set, repos_root:
         sig = detect(text)
         if not is_candidate(text, sig):
             continue
-        cwd = rec.get("cwd") or ""
         info = resolve(cwd, repos_root, known_dir)
+        if at_root is not None and info.repo_root is not None and not info.rel_path:
+            at_root[uuid] = (root, info.repo_root)
         cands.append(RawCandidate(
             uuid=uuid, root_session=root, session_id=meta.session_id,
             timestamp=rec.get("timestamp") or "", repo=info.repo_name,
@@ -122,16 +132,22 @@ def run(projects_dir: Path, local_dir: Path, repos_root: Path, dry_run: bool = F
                                            len(m.uuids), str(m.path)))
     cands: List[RawCandidate] = []
     counters = {"dedup": 0}
+    at_root: Dict[str, tuple] = {}
+    entered: Dict[tuple, str] = {}
     for meta in ordered:
         key = str(meta.path)
         state.cursors[key] = _process_file(meta, roots[meta.session_id], state.cursors.get(key, 0),
-                                           state.seen_uuids, Path(repos_root), cands, counters, known_dir)
+                                           state.seen_uuids, Path(repos_root), cands, counters, known_dir,
+                                           at_root, entered, keys or ())
     if keys is not None:
         if keys:  # said in no repository we can tell: perhaps the wrong --repos-root, so read again later
             for cand in cands:
                 if cand.key == MISC_KEY:
                     state.seen_uuids.discard(cand.uuid)
                     state.cursors[cand.file] = min(state.cursors[cand.file], cand.line - 1)
+        for cand in cands:  # work on an app goes on at the root of a ticket's worktree
+            if cand.key not in keys:
+                cand.key = entered.get(at_root.get(cand.uuid), cand.key)
         cands = [c for c in cands if c.key in keys]
     cands = [c for c in cands if not since or c.timestamp >= since]
     if not dry_run:
@@ -167,7 +183,7 @@ def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--projects-dir", type=Path, default=home / ".claude" / "projects")
     parser.add_argument("--local-dir", type=Path, default=copied.state_dir(REPO_DIR))
-    parser.add_argument("--repos-root", type=Path, help="default: the folder given to setup_machine.sh")
+    parser.add_argument("--repos-root", type=Path, help="default: the folder given to setup_machine.sh; in a copy, the folder its repository is in")
     parser.add_argument("--dry-run", action="store_true")
     parser.add_argument("--mark-seen", action="store_true")
     args = parser.parse_args(argv)

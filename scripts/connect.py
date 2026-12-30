@@ -37,11 +37,14 @@ WORKTREE = Path(".claude") / "worktrees" / BRANCH
 def ensure_worktree(repo: Path) -> Path:
     """The repository's `ai-context` worktree, made from its main when it is not there."""
     place = repo / WORKTREE
+    force = []
     if (place / ".git").exists():
         return place
     if place.exists():
         raise ValueError("%s is there but is not a worktree" % place)
     incoming.fetch(repo)
+    if "worktree %s\n" % place in (incoming._try(repo, "worktree", "list", "--porcelain") or ""):
+        force = ["-f"]  # somebody deleted the folder and git still lists it; its branch keeps the commits
     if incoming._try(repo, "check-ignore", "-q", str(WORKTREE) + "/x") is None:
         # Kept out of the person's `git status` without touching the repository's own files.
         exclude = Path(incoming.git(repo, "rev-parse", "--path-format=absolute", "--git-path", "info/exclude").strip())
@@ -49,21 +52,22 @@ def ensure_worktree(repo: Path) -> Path:
         with open(str(exclude), "a", encoding="utf-8") as f:
             f.write("\n/.claude/worktrees/\n")
     if incoming._try(repo, "rev-parse", "--verify", "-q", "refs/heads/" + BRANCH) is not None:
-        incoming.git(repo, "worktree", "add", "-q", str(place), BRANCH)
+        incoming.git(repo, "worktree", "add", "-q", *force, str(place), BRANCH)
     else:
-        incoming.git(repo, "worktree", "add", "-q", "--no-track", "-b", BRANCH, str(place), incoming.default_ref(repo))
+        incoming.git(repo, "worktree", "add", "-q", *force, "--no-track", "-b", BRANCH, str(place), incoming.default_ref(repo))
     return place
 
 
 def connect(repo: Path, project: projects.Project, projects_dir: Path, local_dir: Path, apply: bool) -> str:
     index = projects_dir / project.key / sync.INDEX_FILE
     meta, body = frontmatter.parse(index.read_text(encoding="utf-8")) if index.exists() else ({}, "")
-    if meta.get("deploy_root"):
-        there = Path(str(meta["deploy_root"])).expanduser().is_dir()
-        if not there:
-            raise ValueError("deploy_root is gone: %s" % meta["deploy_root"])
-        return "ok       %s -> %s" % (project.key, meta["deploy_root"])
     rel = Path(projects.prefix_of(project.folder) or ".")
+    if meta.get("deploy_root"):
+        there = Path(str(meta["deploy_root"])).expanduser()
+        if there.is_dir():
+            return "ok       %s -> %s" % (project.key, meta["deploy_root"])
+        if there != Path(os.path.normpath(str(repo / WORKTREE / rel))) or (repo / WORKTREE).exists():
+            raise ValueError("deploy_root is gone: %s" % meta["deploy_root"])
     if not apply:
         return "connect  %s -> %s" % (project.key, repo / WORKTREE / rel)
     root = Path(os.path.normpath(str(ensure_worktree(repo) / rel)))

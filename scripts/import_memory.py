@@ -15,7 +15,6 @@ folder whose name ends with one of a project's `memory_dirs` (`.claude/fw-projec
 from __future__ import annotations
 
 import argparse
-import datetime
 import hashlib
 import os
 import re
@@ -23,7 +22,7 @@ import shutil
 import sys
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Dict, List, Optional, Sequence, Tuple
+from typing import Collection, Dict, List, Optional, Sequence, Tuple
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
@@ -197,11 +196,11 @@ def _import(paths: List[Path], copy_dir: Path, state: State, build) -> Tuple[int
 
 def run(projects_dir: Path, local_dir: Path, key_for_dir: Optional[Dict[str, str]] = None,
         known_dir: Optional[Path] = None, rules: Sequence[Tuple[Path, str]] = (),
-        keys: Optional[Sequence[str]] = None, since: float = 0) -> Summary:
+        keys: Optional[Sequence[str]] = None, skip: Collection[str] = ()) -> Summary:
     """`key_for_dir` (memory folder suffix -> key) is read from the projects listed under
     `known_dir` when it is not given. `rules` is (folder of rule files, key) pairs.
     `keys`: keep only the memory of these projects (None = everything); the rest is marked as seen.
-    `since`: keep only files written from then on (a file time)."""
+    `skip`: memory files that are never read."""
     projects_dir, local_dir = Path(projects_dir), Path(local_dir)
     state_path = local_dir / STATE_FILE
     raw_dir = local_dir / RAW_DIR
@@ -213,13 +212,14 @@ def run(projects_dir: Path, local_dir: Path, key_for_dir: Optional[Dict[str, str
     for mem_dir in sorted(projects_dir.glob("*/memory")):
         dirname = mem_dir.parent.name
         key = key_for(dirname, key_for_dir)
+        if keys and key not in keys:
+            continue  # not even copied
         files, cands = _import(
-            sorted(p for p in mem_dir.glob("*.md") if p.is_file()),
+            sorted(p for p in mem_dir.glob("*.md") if p.is_file() and str(p) not in skip),
             local_dir / COPY_DIR / dirname, state,
             lambda p, m, d=dirname, k=key: _memory_cands(p, d, k, m, repos.get(k, "")))
         if keys is not None and key not in keys:
             cands = []
-        cands = [c for c in cands if Path(c.file).stat().st_mtime >= since]
         memory_files += files
         memory_sections += sum(rawout.append(raw_dir, cands, file_name="import-%s.md" % dirname).values())
     rules_files = 0
@@ -231,7 +231,6 @@ def run(projects_dir: Path, local_dir: Path, key_for_dir: Optional[Dict[str, str
                                lambda p, m, k=key: _rules_cands(p, m, k, repos.get(k, "")))
         if keys is not None and key not in keys:
             cands = []
-        cands = [c for c in cands if Path(c.file).stat().st_mtime >= since]
         rules_files += files
         rawout.append(raw_dir, cands, file_name="import-rules-%s.md" % key)
     state.save(state_path)
@@ -257,18 +256,20 @@ def main(argv=None) -> int:
     parser.add_argument("--mark-seen", action="store_true",
                         help="keep nothing; count every memory file as seen")
     args = parser.parse_args(argv)
-    known, app, since = copied.projects_dir(REPO_DIR), copied.app_of(REPO_DIR), 0.0
+    known, app, skip = copied.projects_dir(REPO_DIR), copied.app_of(REPO_DIR), frozenset()
     mapping = None
     if app is not None:
         project = projects.load(app / projects.CONFIG)
         mapping = dict(memory_keys(known)[0], **{suffix: project.key for suffix in project.memory_dirs})
-        since = datetime.datetime.strptime(copied.started(REPO_DIR), "%Y-%m-%dT%H:%M:%S.%fZ").replace(
-            tzinfo=datetime.timezone.utc).timestamp()
+        checkout = copied.checkout_of(REPO_DIR)  # named after this machine's own path, not one a project file can list
+        for folder in (checkout, checkout / (projects.prefix_of(app) or "")) if checkout else ():
+            mapping[re.sub(r"[^A-Za-z0-9]", "-", str(folder))] = project.key
+        skip = copied.memory_before(REPO_DIR)
     # In a copy the repository's rule files are left alone: a checkout writes them all anew.
     rules = args.rules or ([] if app is not None else rule_folders(known))
     summary = run(args.projects_dir.expanduser(), args.local_dir.expanduser(), key_for_dir=mapping,
                   known_dir=known, rules=rules, keys=keys_for(args.local_dir.expanduser(), args.mark_seen),
-                  since=since)
+                  skip=skip)
     print(summary.line())
     return 0
 

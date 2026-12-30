@@ -13,14 +13,20 @@ description: 사용자가 /context-digest를 입력하거나 "이 프로젝트 �
 
 ## 1. 준비
 
+먼저 이것만 따로 돌린다. `machine=owner`면 위키 관리자의 컴퓨터다. 여기서 멈추고 front-wiki의 `/wiki-digest`를 쓴다(아래 명령을 이어 돌리면 관리자의 기록이 바뀐다).
+
 ```bash
 python3 -I .claude/docs/fw/scripts/publish.py status      # machine=…  review=…  records=<$R>
+```
+
+`machine=project`면 이어서 돌린다.
+
+```bash
 python3 -I .claude/docs/fw/scripts/connect.py --apply     # 문서를 쓸 워크트리(ai-context)를 한 번 만든다
 python3 -I .claude/docs/fw/scripts/sync.py --key <key> --pull --apply   # 다른 사람이 올린 문서를 먼저 받는다
 ```
 
 - `<key>`는 `.claude/fw-project.json`의 `key`다.
-- `machine=owner`면 위키 관리자의 컴퓨터다. 여기서 멈추고 front-wiki의 `/wiki-digest`를 쓴다.
 - `connect.py`가 `not on the main branch yet`으로 끝나면 이 사본이 아직 `main`에 없는 것이다. 멈추고 알린다.
 - `sync.py`의 줄: `taken`·`retired`는 `main`을 따라간 것이라 할 일이 없다. `skipped`도 할 일이 없다. `conflict`·`overlap`은 5단계의 「main도 바꾼 쪽」으로 간다. `blocked`는 누군가 손으로 고친 문서다. 그 파일의 `git diff`를 사용자에게 보이고 정하게 한다. 원격을 받지 못했으면 멈춘다.
 
@@ -97,7 +103,7 @@ python3 -I .claude/docs/fw/scripts/candidates.py approve <id> --body $R/bodies/<
 1. `publish.py status`에서 이 프로젝트 줄의 `top`(문서 워크트리)·`paths`·`dirty`·`unpushed`를 읽는다. 둘 다 0이면 7번으로 간다.
 2. `sync.py --key <key> --pull --apply`로 한 번 더 `main`에 맞춘다. `conflict`나 `blocked`가 나오면 멈춘다.
 3. **티켓과 PR 대상 브랜치는 이 프로젝트의 작업 스킬 규칙을 따른다**(`fw-project.json`의 `work_skill`). 추측으로 정하지 않는다.
-4. `git -C <top> add <paths>`만 스테이징하고 작업 스킬의 커밋 형식으로 커밋한다. 훅을 건너뛰지 않는다. 훅이 의존성을 찾지 못하면 작업 스킬의 설치 절차를 그 워크트리에서 돌린다. 커밋한 뒤 `sync.py --key <key>`가 전부 `unchanged`인지 본다.
+4. `git -C <top> add <paths>`만 스테이징하고(`paths`는 쉼표로 이어져 나온다. 빈칸으로 나눠 적는다) 작업 스킬의 커밋 형식으로 커밋한다. 훅을 건너뛰지 않는다. 훅이 의존성을 찾지 못하면 작업 스킬의 설치 절차를 그 워크트리에서 돌린다. 커밋한 뒤 `sync.py --key <key>`가 전부 `unchanged`인지 본다.
 5. `git -C <top> push origin HEAD:refs/heads/<티켓 브랜치>`. `ai-context` 브랜치는 올리지 않는다. 컴퓨터마다 따로 있는 브랜치라 서로 덮게 된다.
 6. 그 브랜치로 PR을 연다. 이미 열린 PR이 있으면 새로 열지 않는다. 본문에는 더한 문서와 고친 문서, 대조한 `main` 커밋을 적는다. 목차(`docs/ai-context/index.md`)가 `main`과 충돌하면 2번을 다시 돌려 커밋한 뒤 `git -C <top> merge -X ours origin/main`, `sync.py --key <key> --apply`, 커밋, 푸시한다.
 7. `python3 -I .claude/docs/fw/scripts/pipeline.py digested`로 대기열을 닫고, `publish.py check`가 `published`인지 본다. `pipeline.py`가 판정하지 않은 섹션이 있다고 거부하면 2단계로 돌아간다.

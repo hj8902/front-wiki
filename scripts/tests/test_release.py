@@ -2,6 +2,7 @@
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -179,7 +180,7 @@ class CopyDigestTest(unittest.TestCase):
         self.git("remote", "add", "origin", str(remote))
         (self.app / ".claude").mkdir(parents=True)
         (self.app / ".claude" / "fw-project.json").write_text(json.dumps(
-            {"key": "acme-shop", "memory_dirs": ["-front-apps-shop"]}))
+            {"key": "acme-shop", "work_skill": "acme-shop-feature"}))
         doc = self.app / "docs" / "ai-context" / "fact" / "cancel-button.md"
         doc.parent.mkdir(parents=True)
         doc.write_text(PAGE, encoding="utf-8")
@@ -206,9 +207,12 @@ class CopyDigestTest(unittest.TestCase):
     def say(self, name, cwd, text, when):
         folder = self.home / ".claude" / "projects" / re.sub(r"[^A-Za-z0-9]", "-", str(cwd))
         folder.mkdir(parents=True, exist_ok=True)
-        (folder / (name + ".jsonl")).write_text(json.dumps(
-            {"type": "user", "uuid": "%s-0000-0000" % name, "parentUuid": None, "sessionId": name, "timestamp": when,
-             "cwd": str(cwd), "message": {"role": "user", "content": text}}, ensure_ascii=False) + "\n", encoding="utf-8")
+        self.transcripts = getattr(self, "transcripts", {})
+        path = self.transcripts.setdefault(name, folder / (name + ".jsonl"))
+        with open(path, "a", encoding="utf-8") as f:
+            f.write(json.dumps(
+            {"type": "user", "uuid": "%s-%s" % (name, when[17:19]), "parentUuid": None, "sessionId": name, "timestamp": when,
+             "cwd": str(cwd), "message": {"role": "user", "content": text}}, ensure_ascii=False) + "\n")
 
     def test_from_done_to_a_page(self):
         other = self.repo.parent / "secret"
@@ -216,23 +220,47 @@ class CopyDigestTest(unittest.TestCase):
         subprocess.run(["git", "init", "-q", str(other)], check=True)
         rule = "그건 아니지. 쿠폰 할인 금액은 서버 값을 그대로 보여줘야 해. 화면에서 다시 계산하지 말고, 반올림이 다르기 때문이야. 기억해"
         self.say("aaaaaaa1", self.app, "예전 " + rule, "2020-01-01T00:00:00.000Z")
+        memory = self.home / ".claude" / "projects" / re.sub(r"[^A-Za-z0-9]", "-", str(self.repo)) / "memory"
+        memory.mkdir(parents=True, exist_ok=True)
+        (memory / "old.md").write_text("---\nname: old\n---\n\n오래된 기억\n", encoding="utf-8")
+        foreign = self.home / ".claude" / "projects" / "-elsewhere" / "memory"
+        foreign.mkdir(parents=True)
         self.assertNotIn("대기열", self.prompt())
+        (memory / "old.md").write_text("---\nname: old\n---\n\n오래된 기억\n\n한 줄 더함\n", encoding="utf-8")
+        (foreign / "x.md").write_text("---\nname: x\n---\n\n남의 기억\n", encoding="utf-8")
         self.say("aaaaaaa2", self.app, rule, "2099-01-01T00:00:00.000Z")
         self.say("aaaaaaa3", other, "다른 회사 " + rule, "2099-01-01T00:00:00.000Z")
+
+        # Work goes on at the root of the ticket's worktree; a session that never enters the app is not ours.
+        ticket = self.repo / ".claude" / "worktrees" / "key-1"
+        self.say("aaaaaaa4", self.app, "시작", "2099-01-01T00:00:00.000Z")
+        self.say("aaaaaaa4", ticket, "워크트리에서 " + rule, "2099-01-01T00:00:01.000Z")
+        self.say("aaaaaaa5", self.repo, "다른 앱 " + rule, "2099-01-01T00:00:00.000Z")
+        (memory / "note.md").write_text("---\nname: note\n---\n\n기억한 내용\n", encoding="utf-8")
 
         self.run_("pipeline.py", "add", "KEY-1", "--title", "쿠폰", "--key", "acme-shop", "--main", "yes")
         waiting = self.prompt()
         self.assertIn("KEY-1", waiting)
         self.assertIn("/context-digest", waiting)
         self.assertNotIn("wiki-digest", waiting)
+        self.assertIn("/context-digest", self.run_("pipeline.py", "status"))
 
         self.assertIn("connect  acme-shop", self.run_("connect.py", "--apply"))
         self.run_("sync.py", "--key", "acme-shop", "--pull", "--apply")
-        self.assertIn("new=1 ", self.run_("extract.py"))
+        self.assertIn("new=2 ", self.run_("extract.py"))
         self.run_("import_memory.py")
         raw = "".join(p.read_text(encoding="utf-8") for p in (self.records / "raw").rglob("*.md"))
         self.assertNotIn("예전", raw)
         self.assertNotIn("다른 회사", raw)
+        self.assertNotIn("다른 앱", raw)
+        self.assertIn("워크트리에서", raw)
+        self.assertIn("기억한 내용", raw)
+        self.assertNotIn("오래된 기억", raw)
+        self.assertFalse([p for p in self.records.rglob("*.md") if "남의 기억" in p.read_text(encoding="utf-8")])
+        # a person's own older copy of the work skill is not this repository's business
+        stale = self.home / ".claude" / "skills" / "acme-shop-feature"
+        stale.mkdir(parents=True)
+        (stale / "SKILL.md").write_text("old", encoding="utf-8")
 
         # the copy's own rules file takes nothing from the lines the project's rules may use
         rules = self.repo / ".claude" / "worktrees" / "ai-context" / "apps" / "shop" / ".claude" / "rules"
@@ -262,10 +290,15 @@ class CopyDigestTest(unittest.TestCase):
         self.assertEqual(self.git("status", "--porcelain"), "")  # the person's own checkout is not touched
         self.assertFalse((self.home / ".claude" / "CLAUDE.md").exists())
         self.assertFalse((self.home / ".claude" / "wiki").exists())
+        while "raw: " in self.run_("candidates.py", "report", "--undigested"):
+            left = re.findall(r"raw: (\S+)", self.run_("candidates.py", "report", "--undigested"))
+            self.run_("candidates.py", "apply", stdin="".join(json.dumps({"raw": r, "verdict": "skip"}) + "\n" for r in left))
         self.assertIn("digested 1", self.run_("pipeline.py", "digested"))
         self.assertIn("올리지 않은 것", self.prompt())
 
-        self.git("add", "-A", cwd=tree)
+        paths = re.search(r"paths[=:] ?(\S.*?)(?: \||$)", self.run_("publish.py", "status"), re.M).group(1)
+        self.git("add", *paths.replace(",", " ").split(), cwd=self.repo / ".claude" / "worktrees" / "ai-context")
+        self.assertIn("coupon-amount", self.git("diff", "--cached", "--name-only", cwd=tree))
         self.git("commit", "-qm", "docs", cwd=tree)
         self.git("push", "-q", "origin", "HEAD:refs/heads/key-1", cwd=tree)
         self.run_("publish.py", "check")
@@ -273,6 +306,24 @@ class CopyDigestTest(unittest.TestCase):
         self.git("push", "-q", "origin", "origin/key-1:refs/heads/main")
         self.assertNotIn("conflict", self.run_("sync.py", "--key", "acme-shop", "--pull", "--apply"))
         self.assertNotIn("대기열", self.prompt())
+
+    def test_a_deleted_worktree_is_made_again(self):
+        self.run_("connect.py", "--apply")
+        tree = self.repo / ".claude" / "worktrees" / "ai-context"
+        shutil.rmtree(tree)
+        self.assertIn("connect  acme-shop", self.run_("connect.py", "--apply"))
+        self.assertTrue((tree / ".git").exists())
+        self.assertIn("ok ", self.run_("connect.py", "--apply"))
+
+    def test_a_rule_about_files_the_repository_does_not_keep_is_left_out(self):
+        rules = self.app / ".claude" / "rules" / "fw-common.md"
+        self.assertNotIn("파일을 고칠 때", rules.read_text(encoding="utf-8"))
+        (self.repo / "pnpm-lock.yaml").write_text("x")
+        self.git("add", "-A")
+        release.release(ROOT, self.app, VERSION, True)
+        text = rules.read_text(encoding="utf-8")
+        self.assertIn("`pnpm-lock.yaml` 파일을 고칠 때", text)
+        self.assertNotIn(".env", text)
 
     def test_a_copy_never_writes_the_persons_own_settings(self):
         self.assertIn("--key", self.run_("sync.py", "--apply", code=2))

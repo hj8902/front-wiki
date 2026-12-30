@@ -342,7 +342,7 @@ COMMON_RULES = RULES_PREFIX + "common.md"  # a copy's always-on wiki lines (`fwl
 
 def rules_total_lines(rules_dir: Path) -> int:
     """Sum of body lines over `fw-*.md` files directly in `rules_dir` (0 if missing). The copy's
-    COMMON_RULES are not counted: they are the global block, which has a limit of its own."""
+    COMMON_RULES are not counted: `fwlib/release.py` writes them, not the project's approvals."""
     rules_dir = Path(rules_dir)
     if not rules_dir.is_dir():
         return 0

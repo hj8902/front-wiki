@@ -360,7 +360,7 @@ def pull(key: str, projects_dir: Path, state: State, dry_run: bool, local_dir: P
         raise ValueError("unknown project key %r (no %s)" % (key, project / sync.INDEX_FILE))
     root = sync._deploy_root(project)
     if root is None:
-        raise ValueError("%s has no deploy_root: run scripts/setup_machine.sh" % key)
+        raise ValueError("%s has no deploy_root: run connect.py --apply (scripts/setup_machine.sh does it for all)" % key)
     head = sync._read_page(project / sync.INDEX_FILE)[0]
     root = Path(os.path.realpath(str(deploy.check_deploy_root(root, bool(head.get("single_app"))))))
     top = Path(git(root, "rev-parse", "--show-toplevel").strip())

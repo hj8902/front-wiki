@@ -6,7 +6,7 @@
     python3 -I scripts/publish.py check    # exit 2 while anything approved is not pushed
 
 `status` is the first step of `/wiki-publish`, `check` its last. `asked` is the last step of
-the review report in `/wiki-digest`. See `fwlib/publish.py` for why.
+the review report in `/wiki-digest`. In a project's copy all three belong to `/context-digest`. See `fwlib/publish.py` for why.
 """
 from __future__ import annotations
 

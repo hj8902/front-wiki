@@ -205,7 +205,9 @@ class BranchTest(unittest.TestCase):
         self.assertIsNone(self.denied("gh pr create --repo acme/tools --base main --title 'feat: x' --body a", SHOP))
         self.assertIn("브랜치 이름", self.denied("cd %s && git switch -c feature/x" % DESK, NOTES) or "")
         for command in ("cd %s && %s" % (SHOP, pr), "cd %s/apps/shop && cd .. && %s" % (DESK, pr), "cd $X && " + pr,
-                        "gh pr create --repo github.example.com/acme/front --base main --title 'feat: x' --body a"):
+                        "gh pr create --repo github.example.com/acme/front --base main --title 'feat: x' --body a",
+                        pr + " --repo acme/front; echo done", "url=$(" + pr + " -R acme/front)", pr + " --repo acme/front.git",
+                        "gh pr edit 5 -R acme/tools --add-label a && " + pr):
             self.assertIn("대상 브랜치", self.denied(command, SHOP) or "", command)
 
     def test_other_repos_and_the_flag_pass(self):

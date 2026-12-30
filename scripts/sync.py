@@ -92,7 +92,8 @@ def _run(args) -> int:
     if args.key:
         for line in sync.project_summary(args.key, args.projects_dir):
             print(line)
-        due = verify.recheck(args.key, args.projects_dir, args.local_dir)
+        # verify.py and its skill are the owner's
+        due = [] if copied.app_of(REPO_DIR) else verify.recheck(args.key, args.projects_dir, args.local_dir)
         if due:  # advisory: pages naming files that changed on main since their last check
             print("recheck: %d page(s) (python3 -I scripts/verify.py --key %s)" % (len(due), args.key))
     for message in problems:

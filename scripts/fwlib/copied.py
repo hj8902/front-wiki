@@ -26,6 +26,7 @@ from typing import Optional
 PLACE = Path(".claude") / "docs" / "fw"
 MARK = "COPY.json"
 STARTED_FILE = "started"
+BEFORE_FILE = "memory-before.json"
 REGISTERED = "hook_prompt.py"  # the hook that tells a front-wiki checkout is in use on this machine
 
 
@@ -79,8 +80,20 @@ def started(root) -> str:
     except OSError:
         now = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.000Z")
         path.parent.mkdir(parents=True, exist_ok=True)
+        there = sorted(str(p) for p in Path.home().glob(".claude/projects/*/memory/*.md"))
+        (path.parent / BEFORE_FILE).write_text(json.dumps(there, ensure_ascii=False), encoding="utf-8")
         path.write_text(now + "\n", encoding="utf-8")
         return now
+
+
+def memory_before(root) -> frozenset:
+    """The memory files that were there on that day. A later edit does not show which lines are new,
+    so none of their text is read."""
+    started(root)
+    try:
+        return frozenset(json.loads((state_dir(root) / BEFORE_FILE).read_text(encoding="utf-8")))
+    except (OSError, ValueError):
+        return frozenset()
 
 
 def _registered(name: str) -> str:
