@@ -14,7 +14,7 @@ The link is the page's path relative to the index without `.md` (`[[<slug>]]` in
 `fwlib.topics`; pages are sorted by slug inside a topic. `parse_index`/`render_index` are
 the one reader and writer; `index_with` upserts or drops one page. The old table rows are
 still parsed so an index written before topics migrates on its next write. Every write
-goes through `fwlib.deploy`'s guards.
+goes through `fwlib.deploy`'s guards; a retired doc is moved without a hash check, never over a file.
 """
 from __future__ import annotations
 
@@ -198,7 +198,7 @@ def _mentions(line: str, slug: str) -> bool:
 
 def remove_deprecated(root: Path, slug: str, state: State, dry_run: bool,
                       unguarded: Tuple[str, ...] = ()) -> List[WriteResult]:
-    """Retract a deprecated page from every deploy target; steps without files are skipped.
+    """Retract a deprecated page from every deploy target under `root`; steps without files are skipped.
 
     `unguarded` holds realpaths whose hash check is skipped (the file carrying the user's
     `status: deprecated` edit).

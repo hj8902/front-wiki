@@ -72,7 +72,7 @@ def _rows(index: Path) -> List[tuple]:
 
 def listed(wiki_dir: Optional[Path], projects_dir: Optional[Path]) -> List[dict]:
     """Every page with a row in `wiki/index.md` or `projects/*/index.md`, plus every page file
-    without one (`wiki/**/*.md`, `projects/<key>/*.md`, index files excluded), deduplicated by
+    without one (`wiki/<folder>/**/*.md`, `projects/<key>/*.md`, index files excluded), deduplicated by
     reference: wiki pages first, each layer sorted by reference."""
     found = {}
     if wiki_dir is not None and Path(wiki_dir).is_dir():

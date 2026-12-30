@@ -1,16 +1,12 @@
 """Claude Code `UserPromptSubmit` hook: put the pages that answer the prompt into context.
 
-Register in `~/.claude/settings.json` (or pass with `claude --settings`):
-
-    {"hooks": {"UserPromptSubmit": [{"hooks": [{"type": "command",
-      "command": "python3 -I <this checkout>/scripts/hook_prompt.py"}]}]}}
-
 Reads the hook JSON on stdin (`prompt`, `cwd`), scores the approved pages with `fwlib.ask`
-(wiki pages plus the project of `cwd`, found by `fwlib.projects`; `FRONT_WIKI_KEY` overrides),
+(wiki pages plus the project of `cwd`, found by `fwlib.projects`, or every project when `cwd` is in
+none; `FRONT_WIKI_KEY` overrides),
 and prints `{"hookSpecificOutput": {"hookEventName": "UserPromptSubmit", "additionalContext":
 ...}}`. The context holds the best page's path, title, `## 요지` and `## 적용` when its BM25
 score reaches THRESHOLD, plus one line (path · title) for the next two; below the threshold
-nothing is printed, so "커밋해" or "다음" costs nothing. Paths are ones the session can open from `cwd`
+no page is added, so "커밋해" or "다음" gets only the fixed lines below. Paths are ones the session can open from `cwd`
 (`openable`): the deployed doc for a project page, `~/.claude/wiki/<type>/<slug>.md` for a
 wiki page. Always exits 0: a broken wiki must
 never block a prompt. Standard library only; well under a second.

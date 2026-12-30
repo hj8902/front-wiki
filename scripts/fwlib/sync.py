@@ -14,7 +14,7 @@ with the page count while ask.py's answer stays five lines),
 deployed rules/doc file from its local meta (so a frontmatter change such as `topic` reaches
 the repo), regenerates `docs/ai-context/index.md` by topic and keeps the `ai-context-index`
 line in the deploy root's instruction-file block (not for `single_app` keys, whose root is
-the repo root). Every limit is checked before anything is written; every write is guarded.
+the repo root). `run_global` checks every limit before anything is written.
 """
 from __future__ import annotations
 
@@ -117,7 +117,8 @@ def global_block_lines(wiki_dir: Path, projects_dir: Path, claude_md: Path) -> L
 
     Untagged lines already in the block first, then tagged lines already present in their
     current order (text refreshed, dropped when no longer wanted), then new tagged lines
-    (`always` wiki pages and pre_read project guards) sorted by slug.
+    (`always` wiki pages and pre_read project guards) sorted by slug;
+    a new `wiki-index` line comes before them.
     """
     current = deploy.block_lines(claude_md)
     kept = [l for l in current if TAG_MARK not in l]
@@ -342,7 +343,7 @@ def rendered_target(key: str, slug: str, meta: dict, path: Path, text: str) -> s
 
 def _doc_index_result(root: Path, project: Path, state: State, dry_run: bool) -> Optional[WriteResult]:
     """Regenerate `docs/ai-context/index.md` (topic sections) from the approved metas that
-    deployed a doc; None when there is nothing to list and no index."""
+    deployed a doc, keeping other lines whose doc file is there; None when there is nothing to list and no index."""
     index = docs.doc_index_path(root)
     current = deploy.read_text(index)
     entries = []
@@ -403,7 +404,7 @@ def run_project(key: str, wiki_dir: Path, projects_dir: Path, state: State, dry_
     Deployed file gone (or, for an instruction-file block, the page's tagged line gone) ->
     `missing` and the meta goes back to `approved-undeployed`; primary rules/doc file's hash,
     or a block primary's tagged line hash, differs from `deployed_hash` -> `blocked`.
-    A page is deprecated by `status: deprecated` in its local meta (block-only pages) or in
+    A page is deprecated by `status: deprecated` in its local meta or in
     a deployed rules/doc file: it is retracted (that file's hash check skipped) and the meta
     gets `status: deprecated`.
     """

@@ -290,6 +290,16 @@ class TwoMachines(unittest.TestCase):
         self.assertEqual(git(self.a.tree, "status", "--porcelain"), "")
         self.assertEqual(git(self.a.tree, "diff", "origin/main", "--", APP), "")
 
+    def test_a_file_in_the_way_does_not_stop_the_pull(self):
+        self.shared()
+        head = git(self.a.tree, "rev-parse", "HEAD")
+        self.edit_main(lambda docs: (docs / "fact" / "new.txt").write_text("main", encoding="utf-8"))
+        mine = self.a.doc("base").parent / "new.txt"
+        mine.write_text("mine", encoding="utf-8")
+        self.a.pull()
+        self.assertEqual(mine.read_text(encoding="utf-8"), "mine")
+        self.assertEqual(git(self.a.tree, "rev-parse", "HEAD"), head)
+
     def test_a_file_removed_after_our_squash_is_still_to_be_sent(self):
         self.shared()
         gone = self.a.doc("base").parent / "gone.txt"

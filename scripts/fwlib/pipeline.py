@@ -123,7 +123,7 @@ def undigested(local_dir: Path) -> int:
 
 
 def digested(local_dir: Path, extract: Callable[[], None], now: Optional[str] = None) -> List[str]:
-    """Close every tallied entry. Runs `extract` first (session records and memory files into
+    """Close every tallied entry (off the owner's machine, the `done` ones too). Runs `extract` first (session records and memory files into
     raw sections), then refuses while any raw section is unjudged: the digest is finished only
     when nothing is left to judge. Returns the ids closed."""
     entries = load(local_dir)

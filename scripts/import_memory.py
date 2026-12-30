@@ -1,16 +1,17 @@
 """Import existing Claude memory files and a repository's rule files into `_local/raw/` as candidates.
 
-    python3 -I scripts/import_memory.py [--projects-dir D] [--local-dir D] [--rules DIR=KEY ...]
+    python3 -I scripts/import_memory.py [--projects-dir D] [--local-dir D] [--rules DIR=KEY ...] [--mark-seen]
 
 Reads `<projects-dir>/*/memory/*.md` and, for each `--rules DIR=KEY`, `DIR/*.md` (never writes
 there; without `--rules`, the `.claude/rules` folders of the connected repositories; the deployed
-copies `fw-*.md` are left out), copies them under `_local/memory-import/`, and appends one raw section per memory file,
+copies `fw-*.md` are left out; a project's copy reads no rule files by itself), copies them under `_local/memory-import/`, and appends one raw section per memory file,
 per `## ` section of `MEMORY.md`, and per rules file.
 Prints one line: `memory_files=N memory_sections=N rules_files=N`.
 
 Which project a memory folder belongs to is read from the projects this checkout deploys to: a
 folder whose name ends with one of a project's `memory_dirs` (`.claude/fw-project.json`, see
-`fwlib/projects.py`) gets that project's key, the rest `_misc`. No project is named here.
+`fwlib/projects.py`) gets that project's key, the rest `_misc`. A project's copy reads only the
+memory folders of its own checkout. No project is named here.
 """
 from __future__ import annotations
 

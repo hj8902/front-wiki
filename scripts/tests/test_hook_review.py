@@ -302,6 +302,7 @@ class RecordTest(Base):
         self.assertEqual(paths[0], os.path.expanduser("~/r/wt"))
         self.assertEqual(paths[-1], "/cwd")
         self.assertEqual(hr.places("같은 사본: /other/wt\n저장소: /mine/wt", "/cwd"), ["/mine/wt", "/cwd"])
+        self.assertEqual(hr.places("- 워크트리: /mine/wt, **같은 사본**: /other/wt", "/cwd"), ["/mine/wt", "/cwd"])
 
     def test_falls_back_to_cwd(self):
         self.write("a.ts", "1\n")
@@ -401,12 +402,65 @@ class RecallTest(Base):
 
     def test_unseen_screen_must_say_whether_login_was_asked(self):
         self.write("a.ts", "1\n")
-        self.assertIn("로그인을 요청했는지", self.reason(OK + "\n## 화면 미확인\n- 결과 화면\n"))
+        self.assertIn("로그인 요청함", self.reason(OK + "\n## 화면 미확인\n- 결과 화면\n"))
         self.assertIn("표시 없음", self.reason(OK + "\n## 화면 미확인\n- 결과 화면 — 표시 없음\n"))
         self.assertFalse(os.path.exists(self.store))
         self.assertIsNone(self.reason(HOLD + "\n## 화면 미확인\n- 결과 화면 — 표시 없음\n"))
         self.assertIsNone(self.reason(OK + "\n## 화면 미확인\n- 결과 화면 — 로그인 요청함\n- 목록 — 요청 못 함: 사용자 없이 진행 중"))
         self.assertIsNone(self.reason(OK + "\n## 화면 미확인\n- 없음\n"))
+
+
+class OneAppOfMany(Base):
+    """A repository with several apps: only the work of the app that asks for reviews is judged."""
+
+    def setUp(self):
+        super().setUp()
+        hr.PROJECTS_DIR = os.path.join(self.tmp, "none")
+        self.write("apps/shop/.claude/fw-project.json", json.dumps({
+            "key": "acme-shop", "review_before_push": True, "work_branch": r"^(?:abc-\d+|ai-context$)",
+            "branch_name": r"^(?:[a-z]{2,6}-\d+|ai-context|release-[a-z0-9]+)$"}))
+        self.commit()
+        self.git("update-ref", "refs/remotes/origin/main", "HEAD")
+
+    def on(self, branch, *files):
+        self.git("checkout", "-q", "-B", branch, "refs/remotes/origin/main")
+        for name in files:
+            self.write(name, "const changed = '%s';\n" % branch)
+        self.commit()
+
+    def test_another_apps_work_passes(self):
+        for branch in ("xyz-3", "fix-something"):
+            self.on(branch, "apps/desk/a.ts", "packages/ui/b.ts")
+            self.assertIsNone(self.push("git push -u origin %s" % branch), branch)
+            self.assertIsNone(hr.recall("워크트리: %s" % self.repo, self.repo, self.store))
+
+    def test_its_ticket_is_reviewed_wherever_the_files_are(self):
+        for branch in ("abc-9", "ABC-10", "ai-context"):
+            self.on(branch, "packages/ui/b.ts")
+            self.assertIn("packages/ui/b.ts", self.push())
+        self.git("checkout", "-q", "-B", "side")
+        self.assertIn("packages/ui/b.ts", self.push("git push origin side:abc-9"))
+
+    def test_its_files_on_another_ticket_are_reviewed(self):
+        self.on("xyz-3", "apps/shop/a.ts")
+        self.assertIn("code-reviewer", self.push())
+
+    def test_its_files_on_a_branch_without_a_ticket_go_to_the_user(self):
+        self.on("fix-something", "apps/shop/a.ts")
+        for command in ("git push", "git push origin fix-something", "git push origin @:refs/heads/fix-something",
+                        "git push origin HEAD:$NAME"):
+            why = self.push(command)
+            self.assertIn("사용자에게 묻는다", why, command)
+            self.assertIn("apps/shop/a.ts", why)
+        self.assertIn("code-reviewer", self.push("FW_ALLOW_BRANCH=1 git push"))
+        self.assertIn("code-reviewer", self.push("git push origin HEAD:abc-9"))
+
+    def test_a_project_that_names_no_work_branch_reviews_every_branch(self):
+        self.write("apps/shop/.claude/fw-project.json", '{"key": "acme-shop", "review_before_push": true}')
+        self.commit()
+        self.git("update-ref", "refs/remotes/origin/main", "HEAD")
+        self.on("fix-something", "apps/desk/a.ts")
+        self.assertIn("apps/desk/a.ts", self.push())
 
 
 class SwitchedOff(Base):
@@ -418,9 +472,9 @@ class SwitchedOff(Base):
         self.git("update-ref", "refs/remotes/origin/main", "HEAD")
         self.write(config, '{"key": "acme-shop", "review_before_push": false}')
         self.commit()
-        self.assertTrue(hr.guarded(self.repo))
+        self.assertTrue(hr.scopes(self.repo))
         self.git("update-ref", "refs/remotes/origin/main", "HEAD")
-        self.assertFalse(hr.guarded(self.repo))
+        self.assertFalse(hr.scopes(self.repo))
 
 
 if __name__ == "__main__":

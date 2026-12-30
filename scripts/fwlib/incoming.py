@@ -15,9 +15,10 @@ Per page, three versions of its files are compared, as git blobs:
     here == main          nothing to write; the local record follows the file
     main == base          only this machine changed the page (or nobody did): left alone
     here == base          `taken`: main's version is written, records follow
-    gone from main        `retired`: files and records go, the bundle is closed, never deployed again
+    gone from main        and unchanged here: `retired`, the files go, the record is marked deprecated,
+                          an approved bundle is rejected (an open one goes back to review)
     main in our history   an earlier version of ours arrived on main; ours is newer: left alone
-    all three differ      `conflict`: nothing is overwritten. main's version is put in
+    all three differ      `conflict`: nothing is overwritten; when the page has a bundle, main's version is put in
                           `_local/incoming/<key>/<slug>.md` and the bundle goes back to review
     uncommitted hand edit `blocked`: neither ours nor main's, a person looks at it
 
@@ -355,20 +356,22 @@ def _move_up(top: Path, commit: str) -> None:
 
     A PR merged by squash leaves the branch apart from main though the files are the same, and
     every later PR would then conflict in the index; that case takes a merge commit whose files are
-    main's: merging line by line would bring back a line somebody has undone on main since."""
+    main's: merging line by line would bring back a line somebody has undone on main since.
+    When git refuses, the branch stays where it is and the pull goes on."""
     if git(top, "branch", "--show-current").strip() != BRANCH:
         return  # somebody's own branch
     if git(top, "status", "--porcelain", "-uno").strip():
         return
     if _try(top, "merge-base", "--is-ancestor", "HEAD", commit) is not None:
-        git(top, "merge", "-q", "--ff-only", commit)
+        _try(top, "merge", "-q", "--ff-only", commit)  # an untracked file may be in the way
         return
     if _try(top, "merge-base", "--is-ancestor", commit, "HEAD") is not None:
         return
     if not landed(top, commit):
         return  # something of ours is still waiting for its PR
-    merged = git(top, "commit-tree", commit + "^{tree}", "-p", "HEAD", "-p", commit, "-m", "Merge main").strip()
-    git(top, "merge", "-q", "--ff-only", merged)
+    merged = _try(top, "commit-tree", commit + "^{tree}", "-p", "HEAD", "-p", commit, "-m", "Merge main")
+    if merged:  # None when git knows no name to commit under
+        _try(top, "merge", "-q", "--ff-only", merged)
 
 
 def load_synced(local_dir: Path) -> Dict[str, str]:
@@ -385,7 +388,7 @@ def pull(key: str, projects_dir: Path, state: State, dry_run: bool, local_dir: P
         raise ValueError("unknown project key %r (no %s)" % (key, project / sync.INDEX_FILE))
     root = sync._deploy_root(project)
     if root is None:
-        raise ValueError("%s has no deploy_root: run connect.py --apply (scripts/setup_machine.sh does it for all)" % key)
+        raise ValueError("%s has no deploy_root: run connect.py --apply" % key)
     head = sync._read_page(project / sync.INDEX_FILE)[0]
     root = Path(os.path.realpath(str(deploy.check_deploy_root(root, bool(head.get("single_app"))))))
     top = Path(git(root, "rev-parse", "--show-toplevel").strip())

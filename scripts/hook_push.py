@@ -1,10 +1,5 @@
 """Claude Code `PostToolUse` hook: after `git push`, say so when the branch has no open PR.
 
-Register in `~/.claude/settings.json` (`scripts/setup_machine.sh` does it):
-
-    {"hooks": {"PostToolUse": [{"matcher": "Bash", "hooks": [{"type": "command",
-      "command": "python3 -I ~/Documents/repositories/front-wiki/scripts/hook_push.py"}]}]}}
-
 Why: a session pushed a follow-up commit to a branch whose PR had been merged half an hour
 earlier, and reported "PR에 반영했습니다" from what it remembered (2026-12-04).
 A push to a branch only reaches a PR that is still open.
@@ -15,14 +10,14 @@ call, else `cwd`), the pushed branch (the refspec's destination, else the curren
 asks `gh pr list --head <branch> --state all` on the host of the `origin` remote.
 
 - an open PR exists: silent, unless it has review comments nobody replied to or failed checks.
-  Then one line with both counts (`gh api …/pulls/<n>/comments`, `gh pr view --json
+  Then one line with the counts that are not zero (`gh api …/pulls/<n>/comments`, `gh pr view --json
   statusCheckRollup`): sessions pushed and reported "done" while comments sat unanswered and
   CI was red, and came back only when the user said so
 - no PR at all (first push): silent
 - only merged / closed PRs: prints `additionalContext` with their numbers and states, so the
   session cannot report the push as reflected in a PR
 
-Skipped: `--dry-run`/`-n`, `--delete`/`-d`, `--tags`, `--mirror`, `--all`, pushes to
+Skipped: `--dry-run`/`-n`, `--delete`/`-d`, `--tags`, `--mirror`, `--all`, `--prune`, pushes to
 main/master/develop. The text of heredocs and message arguments is not looked at.
 `FRONT_WIKI_PUSH_HOOK=off` turns the hook off. `gh` gets 10 seconds; when it fails or anything
 unexpected happens the hook exits 0 without output. Standard library only.

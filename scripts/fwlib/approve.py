@@ -168,8 +168,7 @@ def _deploy_plan(cand: dict, slug: str, root: Path, meta: dict, body: str, line:
     """Plan the project page's deploy targets (nothing is written).
 
     Returns (writes, deploy paths, primary kind, primary hash). The primary is the first
-    rules/doc target (hash of the whole file); a block target is primary only when there is
-    no rules/doc target, and then its hash is that of the page's tagged block line.
+    rules/doc target (hash of the whole file).
     A `single_app` key (deploy root = repo root) gets the doc only: `paths` write no rules
     file, and `always`/`pre_read` pages are refused.
     """

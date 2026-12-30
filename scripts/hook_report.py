@@ -1,23 +1,17 @@
 #!/usr/bin/env python3
 """Claude Code hook: the parts of "check first, then ask" and of the report format a shape can tell.
 
-Register in `~/.claude/settings.json` (`scripts/setup_machine.sh` does it):
-
-    {"hooks": {"PreToolUse": [{"matcher": "AskUserQuestion", "hooks": [{"type": "command",
-      "command": "python3 -I ~/Documents/repositories/front-wiki/scripts/hook_report.py"}]}],
-     "Stop": [{"hooks": [{"type": "command", "command": "… same …"}]}]}}
-
 Reads the hook JSON on stdin and looks at this turn in the transcript (`transcript_path`): the
 rows since the last message that is not a tool result.
 
 `PreToolUse` on `AskUserQuestion`
-- refused when the turn has looked at nothing (no tool call but the plan / question tools):
+- refused when the turn has looked at nothing (no tool call but those in NOT_LOOKING):
   facts are checked in code, files and threads first, and only what they cannot answer is asked.
   A go-ahead question ("…할까요?") passes: nothing to look up answers it.
 
 `Stop` (the last answer of the turn)
 - its last paragraph is a question, not a go-ahead, and the turn looked at nothing: sent back
-- the turn changed files or wrapped up work, the answer is a report (REPORT_CHARS or longer) and
+- the turn used an edit tool or `wrap_up` (CHANGES), the answer is a report (REPORT_CHARS or longer) and
   its first three lines are not 결론 / 상태 / 할 일: sent back
 - the turn began with another session's report and the answer does not say what was and was not
   checked (none of MARKS): sent back

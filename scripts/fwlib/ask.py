@@ -6,7 +6,7 @@ project meta usually holds frontmatter only, so its body is read from the deploy
 (`sync.project_body`), else from `_local/bodies/c-*-<slug>.md` (read only).
 
 Scoring is BM25 (k1 = 1.2, b = 0.75) over one bag of tokens per page: title tokens count
-three times, `## 요지` tokens twice, the rest once, and each of the page's `asks` (the
+three times, `## 요지` tokens three times (twice as the section, once in the body), the rest once, and each of the page's `asks` (the
 questions it is there to answer, in its frontmatter) ASK_WEIGHT times: the body is written to
 be read, so whether a page is found must not hang on which words a rewrite happened to keep.
 `unanswered` lists the asks whose page is not among the first ASK_TOP results. Tokens: runs of Hangul become character
@@ -66,7 +66,7 @@ def section(body: str, heading: str) -> str:
 
 @dataclass
 class Page:
-    path: str   # repo-relative: wiki/<type>/<slug>.md or projects/<key>/<slug>.md
+    path: str   # relative to the checkout, or to the app or records folder in a project's copy
     layer: str
     key: Optional[str]
     title: str

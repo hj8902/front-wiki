@@ -99,7 +99,7 @@ def _find_git_root(cwd: PurePosixPath, root: PurePosixPath) -> Optional[PurePosi
 
 
 def resolve(cwd: str, repos_root: Path, projects_dir: Optional[Path] = None) -> RepoInfo:
-    """`projects_dir` is the wiki checkout's `projects/` folder: the projects it deploys to count
+    """`projects_dir` is the folder of the connected projects' records: the projects it deploys to count
     for a repository whose own checkout has no project file yet."""
     root = PurePosixPath(repos_root)
     if _WORKTREES_MARKER in cwd + "/":

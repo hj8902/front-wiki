@@ -1,8 +1,9 @@
-"""Deployment primitives: the only code that writes outside this repo.
+"""Deployment primitives.
 
-Everything that lands in a deploy target (an instruction file's marked block,
+What `approve` and `sync` write into a deploy target (an instruction file's marked block,
 `.claude/rules/fw-<slug>.md`, `docs/ai-context/`) goes through `guarded_write` or
-`guarded_block_write`, which refuse to overwrite a target someone edited after our last
+`guarded_block_write` (`fwlib.incoming`, which follows main, and `fwlib.release`, which writes the
+copy, have their own checks). The two refuse to overwrite a target someone edited after our last
 write; `would_block`/`would_block_block` state that rule without writing, so callers can
 check every target before the first write. This module never decides *what* to deploy;
 callers pass the content. `fwlib.docs` owns the `docs/ai-context/` layout and retraction.

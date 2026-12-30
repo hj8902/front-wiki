@@ -1,11 +1,5 @@
 """Claude Code hook: refuse a `git push` of changes that `code-reviewer` has not seen.
 
-Register in `~/.claude/settings.json` (`scripts/setup_machine.sh` does it), command
-`python3 -I <this checkout>/scripts/hook_review.py`:
-
-    PreToolUse    matcher "Bash|SubagentHandback|Agent|Task"
-    SubagentStop  matcher "code-reviewer"
-
 Why: persona 7.10 and the projects' work skills say "review before every push", but only in
 writing. Sessions that had read it still pushed first (2026-12-07) or answered that
 no review is due (2026-12-17). The user asked for a review before every push on 2026-12-07.
@@ -22,16 +16,17 @@ Whether a push is reviewed is told by file content, never by what the session sa
    has must match the fingerprint of the newest review that saw that same content. A merge
    commit counts only where it differs from all its parents (conflict resolution).
 
-Refused: a file no review saw in this form; a file whose newest such review ended in "푸시 보류";
-merge/rebase/pull and push in one command (the result cannot be read beforehand); a directory
+Refused: this app's files on a branch that is no ticket's (the session asks the user; `FW_ALLOW_BRANCH=1`
+after the answer); a file no review saw in this form; a file whose newest such review ended in "푸시 보류";
+merge, rebase, pull and the like (`_REWRITES`) and push in one command (the result cannot be read beforehand); a directory
 this hook cannot work out. `git commit … && git push` is judged by the worktree's content.
 
 Guarded: a repository with a project whose `.claude/fw-project.json` sets `review_before_push`
-(`fwlib/projects.py`); this file names no repository. Let through: every other repository; commits
-already on the remote;
-front-wiki's deployed pages and persona, not the scripts copied with them (`_PAGES`); dry runs, deletions, tags.
+(`fwlib/projects.py`); this file names no repository. In a repository with several apps, only that
+project's work: a branch of its `work_branch` form, or files in its folder. Let through: every other
+repository; another app's work; commits already on the remote; front-wiki's deployed pages and persona, not the scripts copied with them (`_PAGES`); dry runs, deletions, tags.
 Whitespace is ignored, so a formatter in the commit hook does not ask for another review.
-A change of comments alone in a .ts/.tsx/.js/.jsx file a review has seen passes too (2026-12-21:
+A change of comments alone in a script file (`_SCRIPT`) a review has seen passes too (2026-12-21:
 a wrong comment is acceptable when the code is right, and such a review took 10 to 45 minutes).
 Only whole-line `//` comments and `/* */` blocks that stand on their own lines count as comments,
 outside template literals, and never one that holds a directive (`@ts-ignore`, `eslint-disable`
@@ -43,8 +38,8 @@ review eight times in a day; three narrow reviews left no record because their r
 conclusion line, so it fell back to full ones):
 
 3. A `code-reviewer` report (300 characters or more) with no conclusion line is sent back to the
-   reviewer.
-4. A call to `code-reviewer` for a worktree where most unpushed files were already seen by a
+   reviewer; so is one whose "실측 필요" or "화면 미확인" lines are left open (`unfinished`).
+4. A call to `code-reviewer` for a worktree where most unpushed or uncommitted files were already seen by a
    review is refused unless the brief says "재리뷰" and names every file changed since (the
    refusal lists them), plus "보류" when the last review of a file ended in "푸시 보류". So the
    re-review scope is what this hook computed, not what the session chose. A brief line
@@ -64,16 +59,17 @@ import re
 import subprocess
 import sys
 import time
-from typing import Dict, Iterable, List, Optional, Set, Tuple
+from typing import Dict, Iterable, List, NamedTuple, Optional, Set, Tuple
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from fwlib import copied, projects  # noqa: E402
-from hook_guard import _GIT, _args, strip_texts  # noqa: E402
-from hook_push import _CD, _VALUE_FLAGS  # noqa: E402
+from hook_guard import _ALLOW_BRANCH, _GIT, _args, strip_texts  # noqa: E402
+from hook_push import _CD, _TRUNKS, _VALUE_FLAGS  # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PROJECTS_DIR = os.path.join(ROOT, "projects")  # the projects this checkout deploys to; absent on a reader's machine
 REVIEWER = "code-reviewer"
+_HEADS = re.compile(r"^refs/heads/")
 _MAIN = ("refs/remotes/origin/HEAD", "refs/remotes/origin/main", "refs/remotes/origin/master")
 STORE = str(copied.state_dir(ROOT) / "reviews.jsonl")
 
@@ -84,6 +80,7 @@ _NO_PUSH = {"--dry-run", "-n", "--delete", "-d", "--tags", "--prune"}
 _REWRITES = {"merge", "rebase", "pull", "cherry-pick", "revert", "am", "apply", "reset"}
 _PLACE = re.compile(r"워크트리|레포 루트")
 _PATH = re.compile(r"(?:~|/)[^\s`'\"<>()*,]*")
+_SAME = re.compile(r"같은 사본[*_`]*\s*:")
 _HOLD = re.compile(r"푸시\s*보류")
 _GO = re.compile(r"푸시\s*(?:가능|할 수 있|해도 (?:된|됩|좋|괜찮))")
 _SPACE = re.compile(rb"\s+")
@@ -118,10 +115,13 @@ R_MEASURE = ("리포트의 「실측 필요」 줄에 쟀는지가 없다 (%s). 
              "적어 다시 낸다. 잴 수 있는 것은 지금 잰다. 해당 사항이 없으면 \"없음\"이라고 적는다.")
 R_UNMEASURED = ("「실측 필요」에 \"못 쟀다\"가 있는데 결론이 \"푸시 가능\"이다 (%s). 재지 못한 추정은 확인이 덜 된 "
                 "것이다. 결론을 \"푸시 보류\"로 내고 사람이 정할 것에 넣거나, 근거가 약하면 기각으로 옮겨 다시 낸다.")
-R_SCREEN = ("「화면 미확인」 줄에 로그인을 요청했는지가 없다 (%s). 줄마다 \"로그인 요청함\", \"요청 못 함: <이유>\", "
+R_SCREEN = ("「화면 미확인」 줄의 표시가 없거나 결론과 맞지 않다 (%s). 줄마다 \"로그인 요청함\", \"요청 못 함: <이유>\", "
             "\"표시 없음\" 중 하나를 적는다. \"표시 없음\"이 있으면 결론은 \"푸시 보류\"다.")
-R_SPLIT = ("병합·리베이스와 푸시를 한 명령에 묶으면 무엇이 푸시될지 미리 확인할 수 없다 (git %s). "
-           "명령을 나눠 실행한다: 먼저 병합하고, 그다음 푸시한다.")
+R_SPLIT = ("커밋을 바꾸는 명령(병합·리베이스·되돌리기 등)과 푸시를 한 명령에 묶으면 무엇이 푸시될지 미리 확인할 수 없다 (git %s). "
+           "명령을 나눠 실행한다: 푸시는 따로 한다.")
+R_NAME = ("`%s`는 티켓 브랜치가 아닌데 `%s`의 파일이 바뀌었다 (%s). 이 앱의 작업은 티켓에서 시작한다. 스스로 정하지 "
+          "말고 사용자에게 묻는다: 티켓을 만들거나 있는 티켓에 이어 브랜치 이름을 바꿀지(`git branch -m <티켓 키>`), 다른 앱 "
+          "작업에 딸린 변경이라 이대로 푸시할지. 사용자가 이대로 푸시하라고 답했다면 명령 앞에 `FW_ALLOW_BRANCH=1`을 붙인다.")
 R_WHERE = ("푸시할 폴더를 알 수 없다 (%s). 경로를 글자 그대로 적어 다시 실행한다: "
            "`git -C /절대/경로 push …`.")
 
@@ -141,14 +141,52 @@ def names(out: Optional[bytes]) -> Set[str]:
     return {p for p in parts if p}
 
 
-def guarded(root: str) -> bool:
-    """Whether a project of the repository checked out at `root` asks for a review before a push."""
-    if any(project.review_before_push for project in projects.for_folder(root, PROJECTS_DIR)):
-        return True
+class Scope(NamedTuple):
+    """What of a repository a project's review covers."""
+    prefix: str       # its app folder, "" for the whole repository
+    work_branch: str
+    branch_name: str
+
+
+def scopes(root: str) -> List[Scope]:
+    """The projects of the repository checked out at `root` that ask for a review before a push."""
+    found = [Scope(p.prefix, p.work_branch, p.branch_name)
+             for p in projects.for_folder(root, PROJECTS_DIR) if p.review_before_push]
     # What is being pushed may have switched it off: the file on the remote's main counts too.
     config = projects.CONFIG.as_posix()
-    return any(git(root, "grep", "-q", "-E", r'"review_before_push"[[:space:]]*:[[:space:]]*true', ref, "--",
-                   config, ":(glob)apps/*/" + config) is not None for ref in _MAIN)
+    for ref in _MAIN:
+        listed = names(git(root, "grep", "-l", "-z", "-E", r'"review_before_push"[[:space:]]*:[[:space:]]*true', ref,
+                           "--", config, ":(glob)apps/*/" + config))
+        for name in listed:  # "<ref>:<path>"
+            try:
+                data = json.loads(git(root, "show", name) or b"")
+                patterns = [str(data.get(field) or "") for field in ("work_branch", "branch_name")]
+                for pattern in patterns:
+                    re.compile(pattern)
+            except (ValueError, AttributeError, re.error):
+                patterns = ["", ""]
+            found.append(Scope(name.split(":", 1)[1][:-len(config)], *patterns))
+    return list(dict.fromkeys(found))
+
+
+def covered(root: str, branches: Iterable[str], files: Iterable[str]) -> bool:
+    """Whether work on `branches` that changed `files` is a guarded project's, not another app's:
+    a branch of its form (every branch when it names none), or a file in its folder."""
+    files, branches = list(files), [b for b in branches if b]
+    return any(not s.prefix or not s.work_branch or any(f.startswith(s.prefix) for f in files)
+               or any(projects.search(s.work_branch, b, re.I) is not False for b in branches)
+               for s in scopes(root))
+
+
+def misnamed(root: str, branch: str, files: Iterable[str]) -> Optional[str]:
+    """The question to put to the user: this app's files on a branch that is no ticket's."""
+    if not branch or branch in _TRUNKS:
+        return None
+    for s in scopes(root):
+        inside = sorted(f for f in files if s.prefix and f.startswith(s.prefix))
+        if inside and s.branch_name and not projects.search(s.branch_name, branch, re.I):
+            return R_NAME % (branch, s.prefix, listed(inside))
+    return None
 
 
 def target(directory: str) -> Optional[Tuple[str, str]]:
@@ -157,7 +195,7 @@ def target(directory: str) -> Optional[Tuple[str, str]]:
         return None
     root = line(directory, "rev-parse", "--show-toplevel")
     common = line(directory, "rev-parse", "--git-common-dir")
-    if not root or not common or not guarded(root):
+    if not root or not common or not scopes(root):
         return None
     return root, os.path.realpath(os.path.join(directory, common))
 
@@ -265,8 +303,8 @@ def items(report: str, title: str) -> List[str]:
 
 def unfinished(report: str, result: str) -> Optional[str]:
     """Why a report with a conclusion still goes back: a "실측 필요" line that does not say whether it
-    was measured, an unmeasured one under "푸시 가능", or a "화면 미확인" line that does not say
-    whether a login was asked for. Both were skipped in practice: the caller pushed and never came back."""
+    was measured, an unmeasured one under "푸시 가능", a "화면 미확인" line that does not say
+    whether a login was asked for, or one marked "표시 없음" under "푸시 가능". These were skipped in practice: the caller pushed and never came back."""
     measure = items(report, "실측 필요")
     bare_lines = [l for l in measure if "쟀다" not in l]
     if bare_lines:
@@ -288,8 +326,7 @@ def places(brief: str, cwd: str) -> List[str]:
     """Directories the brief may mean, best guess first."""
     labelled, others = [], []
     for text in brief.split("\n"):
-        if "같은 사본:" in text:
-            continue  # the other repository, whose review looks at the copy
+        text = _SAME.split(text)[0]  # after it: the other repository, whose review looks at the copy
         mark = _PLACE.search(text)
         for found in _PATH.finditer(text):
             near = mark is not None and found.start() > mark.start()
@@ -351,7 +388,10 @@ def recall(brief: str, cwd: str, store: str) -> Optional[str]:
     if where is None:
         return None
     root, common = where
-    files = sorted(f for f in unpushed(root, "HEAD") | dirty(root) if not _PAGES.search("/" + f))
+    changed = unpushed(root, "HEAD") | dirty(root)
+    if not covered(root, [line(root, "branch", "--show-current")], changed):
+        return None  # another app's work
+    files = sorted(f for f in changed if not _PAGES.search("/" + f))
     now, past = in_worktree(root, files), reviews(store, common)
     seen, unseen, held = 0, [], False
     for name in files:
@@ -408,8 +448,8 @@ def calls(command: str, cwd: str) -> List[Tuple[str, str, List[str]]]:
     return found
 
 
-def pushed_revs(words: List[str]) -> List[str]:
-    """The local side of every refspec, HEAD when there is none."""
+def pushed_revs(words: List[str]) -> List[Tuple[str, str]]:
+    """(local side, branch on the remote) of every refspec, ("HEAD", "") when there is none."""
     plain, skip = [], False
     for word in words:
         if skip:
@@ -418,17 +458,24 @@ def pushed_revs(words: List[str]) -> List[str]:
             skip = True
         elif not word.startswith("-"):
             plain.append(word)
-    revs = [ref.lstrip("+").split(":")[0] for ref in plain[1:]]
-    return [r for r in revs if r] if revs else ["HEAD"]
+    revs = [ref.lstrip("+").partition(":") for ref in plain[1:]]
+    return [(local, _HEADS.sub("", there)) for local, _, there in revs if local] if revs else [("HEAD", "")]
 
 
 def listed(files: List[str]) -> str:
     return ", ".join(files[:8]) + (" 외 %d개" % (len(files) - 8) if len(files) > 8 else "")
 
 
-def judge(root: str, common: str, rev: str, with_commit: bool, store: str) -> Optional[str]:
+def judge(root: str, common: str, rev: str, there: str, with_commit: bool, name_ok: bool, store: str) -> Optional[str]:
+    """`rev` goes to the branch `there` ("": the branch of the same name)."""
     current = with_commit and line(root, "rev-parse", rev) == line(root, "rev-parse", "HEAD")
     files = unpushed(root, rev) | (dirty(root) if current else set())
+    here = line(root, "branch", "--show-current") if rev in ("HEAD", "@") else _HEADS.sub("", rev)
+    if not covered(root, (here, there), files):
+        return None  # another app's work
+    why = None if name_ok else misnamed(root, there or here, files)
+    if why:
+        return why
     files = sorted(f for f in files if not _PAGES.search("/" + f))
     if not files:
         return None
@@ -467,14 +514,16 @@ def check(command: str, cwd: str, store: str) -> Optional[str]:
             return R_SPLIT % rewritten[directory]
         revs = pushed_revs(words)
         if "--all" in words or "--mirror" in words:
-            revs = line(directory, "for-each-ref", "--format=%(refname)", "refs/heads").split()
-        for rev in revs:
-            rev = expand(rev, cmd)
+            revs = [(ref, "") for ref in line(directory, "for-each-ref", "--format=%(refname)", "refs/heads").split()]
+        for rev, there in revs:
+            rev, there = expand(rev, cmd), expand(there, cmd)
+            there = "" if "$" in there or "`" in there else there
             if "$" in rev or "`" in rev:
                 return R_WHERE % rev
             if not line(directory, "rev-parse", "--verify", "--quiet", rev + "^{commit}"):
                 continue  # git itself refuses a ref that does not exist
-            why = judge(where[0], where[1], rev, directory in committed, store)
+            why = judge(where[0], where[1], rev, there, directory in committed,
+                        _ALLOW_BRANCH.search(cmd) is not None, store)
             if why:
                 return why
     return None

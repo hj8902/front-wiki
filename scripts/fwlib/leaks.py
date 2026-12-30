@@ -4,7 +4,7 @@ Three users:
 
     mask(text)      session text on its way into `_local/raw/` (`rawout.py`). The raw files stay on
                     this machine, but pages are written from them, so a token is cut out at the door
-    find(text, ..)  text on its way into a commit of this public repository (`scripts/leaks.py`,
+    find(text, ..)  text on its way into a commit of the public front-wiki repository (its `scripts/leaks.py`,
                     run by `githooks/pre-commit` and `githooks/commit-msg`)
 
     find_personal(text)   a project page about to be written into its company repository
@@ -15,7 +15,7 @@ themselves private, so they are read from `_local/private-words.txt`, which git 
 regular expression per line, case ignored, `#` starts a comment.
 
 This finds what has a shape or a name. A sentence that gives something away by its meaning is not
-found; the person or the session that commits reads the diff for that (`skills/wiki-publish`).
+found; the person or the session that commits reads the diff for that.
 """
 from __future__ import annotations
 

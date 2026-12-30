@@ -11,9 +11,9 @@ front-wiki checkout the copy hands the command over to it. A copy has no tally: 
 last step of `/context-digest`, and sessions of that repository are shown what waits.
 
 `add` is the last step of a work skill's `done` (the ticket key is the id). `tallied` is the last
-step of `/gap-tally`, `digested` the last step of `/wiki-digest`. Each refuses until the step
-before it left its mark. `hook_prompt.py` shows what is waiting on every prompt of a session
-whose folder is front-wiki. See `fwlib/pipeline.py` for why.
+step of `/gap-tally`, `digested` the last step of `/wiki-digest`; it refuses while a raw section is
+not judged. `hook_prompt.py` shows what is waiting on every prompt of a session whose folder is
+front-wiki, and of a project's session on a machine that is not the wiki owner's. See `fwlib/pipeline.py` for why.
 """
 from __future__ import annotations
 

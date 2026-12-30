@@ -1,15 +1,11 @@
 """Claude Code `PreToolUse` hook: refuse the calls that break a rule a command or a path can tell.
 
-Register in `~/.claude/settings.json` (`scripts/setup_machine.sh` does it):
-
-    {"hooks": {"PreToolUse": [{"matcher": "Bash|Edit|Write|NotebookEdit|mcp__ccd_session__start_session|mcp__.*slack_send_message|mcp__.*slack_schedule_message",
-      "hooks": [{"type": "command",
-      "command": "python3 -I <this checkout>/scripts/hook_guard.py"}]}]}}
-
 Reads the hook JSON on stdin (`tool_name`, `tool_input`, `cwd`). This file holds the checks; the
 values a check compares against come from the project's own `.claude/fw-project.json`
 (`fwlib/projects.py`), so no repository, branch form or channel is named here. A field the
-project leaves out switches its check off.
+project leaves out switches its check off (`generated` falls back to a common pattern). In a
+repository with several apps the PR checks judge only the branches of the app's own work
+(`work_branch`), and generated files only in its folder.
 
 The projects a call is about (`targets`): the project of `cwd`, of every folder the command
 names (`cd <dir>`, `git -C <dir>`, a path that starts with `/` or `~`), and every project whose
@@ -31,13 +27,14 @@ Bash
 - creating a branch for a project with `branch_name` whose name does not match it:
   `git worktree add` (`-b`, or the path's last part when no commit is given), `git checkout -b`,
   `git switch -c`, `git branch <name>`. `--detach` worktrees pass; `FW_ALLOW_BRANCH=1` in the
-  command lets another name through when the user asked for it in this turn
+  command lets another name through: another app's work, or a name the user asked for in this turn
 
 Edit / Write / NotebookEdit
 - generated files: the project's `generated` patterns, or `src/api-generated/<server>/types/` when
   it names none. They come from the generator
 - copies front-wiki deploys (`docs/ai-context/`, `.claude/rules/fw-*.md`, `.claude/docs/fw/` and beside it
-  `.claude/agents/code-reviewer.md` and `.claude/skills/context-*/SKILL.md`, `~/.claude/wiki/`): the source is the front-wiki page, changed through `scripts/candidates.py`
+  `.claude/agents/code-reviewer.md` and `.claude/skills/context-*/SKILL.md`, `~/.claude/wiki/`). A page is changed through `scripts/candidates.py`; `.claude/docs/fw/` and the files
+  beside it are front-wiki's own files, copied again by its `scripts/release.py`
 
 Starting a session (`mcp__ccd_session__start_session` with a brief)
 - a brief that names a project's `work_skill` (`/<skill>`) but whose `cwd` is not in that
@@ -45,7 +42,7 @@ Starting a session (`mcp__ccd_session__start_session` with a brief)
   instruction files of the folder it starts in, so project work starts in the project's repository
 - a brief for this checkout or a project's repository whose first three lines do not point at
   `persona/persona.md` (sessions without the line skipped the ticket, the skill and the
-  repository's rules). Forks, offers and proposal starts carry no new brief and pass
+  repository's rules). Forks, offers, proposal starts, and cloud, ssh or `cwd`-less starts pass
 
 Slack (`…slack_send_message`, `…slack_schedule_message`)
 - a channel a project lists under `slack_no_post` (channels with people from outside): only a
@@ -84,6 +81,7 @@ _HOOKS_PATH = re.compile(r"core\.hooksPath(?:\s*=|[\"']?\s+[\"']?[^\s\-\"'|;&])"
 _HUSKY_OFF = re.compile(r"\bHUSKY(?:_SKIP_HOOKS)?=(?:0|1|false|true)\b")
 _PR_CREATE = re.compile(r"\bgh\s+pr\s+create\b([^|;&]*)")
 _BASE = re.compile(r"(?:--base|-B)[=\s]+[\"']?([^\s\"']+)")
+_HEAD = re.compile(r"\s(?:--head|-H)[=\s]+[\"']?([^\s\"';&|]+)")
 _PR_TITLED = re.compile(r"\bgh\s+pr\s+(create|edit)\b")
 _TITLE = re.compile(r"(?:\s--title|\s-t)[=\s]+(\"(?:[^\"\\]|\\.)*\"|'[^']*'|[^\s;&|]+)")
 _ALLOW_TITLE = re.compile(r"\bFW_ALLOW_TITLE=1\b")
@@ -104,6 +102,8 @@ _BRANCH_READS = re.compile(r"^(?:-[a-zA-Z]*[dDmMcCarluv][a-zA-Z]*|--(?:list|dele
                            r"set-upstream-to|unset-upstream|edit-description|verbose|column).*)$")
 _GENERATED = r"/src/api-generated/[^/]+/types/"  # for a project that names no `generated`
 _DEPLOYED = re.compile(r"/docs/ai-context/|/\.claude/rules/fw-[^/]+\.md$|/\.claude/wiki/|/\.claude/docs/fw/")
+# of those, the pages of the app itself: a copy writes them on approval (`fw-common.md` is front-wiki's)
+_PAGE = re.compile(r"/docs/ai-context/|/\.claude/rules/fw-(?!common\.md$)[^/]+\.md$")
 # copied next to `.claude/docs/fw/` by scripts/release.py; the same names without that folder are not copies
 _COPIED = re.compile(r"^(.*/\.claude)/(?:agents/code-reviewer\.md|skills/context-(?:review|digest)/SKILL\.md)$")
 
@@ -119,8 +119,9 @@ R_MERGE = ("머지는 사용자가 지시했을 때만 한다. 이 턴에 사용
 R_BRANCH = ("이 프로젝트(%s)의 새 브랜치 이름은 `%s` 형식이어야 한다 (`%s`는 맞지 않는다). 코드를 고치기 전에 "
             "티켓을 먼저 만들고 그 키로 브랜치·워크트리를 만든다%s. "
             "이 순서는 `%s`에 있다. 아직 읽지 않았다면 지금 읽는다. "
-            "코드를 읽기만 할 임시 워크트리는 `--detach`로 만든다. 사용자가 이 턴에 다른 이름을 "
-            "지시했다면 명령 앞에 `FW_ALLOW_BRANCH=1`을 붙여 다시 실행한다.")
+            "코드를 읽기만 할 임시 워크트리는 `--detach`로 만든다. 레포의 다른 앱 작업이거나 사용자가 이 턴에 다른 "
+            "이름을 지시했다면 명령 앞에 `FW_ALLOW_BRANCH=1`을 붙여 다시 실행한다. 이 프로젝트의 작업인지 "
+            "분명하지 않으면 짐작하지 말고 사용자에게 묻는다.")
 R_BRANCH_SKILL = ": `/%s` 스킬의 절차를 따른다(티켓 제목은 사용자에게 확인받는다)"
 R_SESSION_CWD = ("프로젝트 작업 세션은 그 프로젝트의 레포에서 시작한다 (브리프가 `/%s`를 쓰는데 `cwd`가 %s). "
                  "세션은 시작 폴더의 지침 파일과 규칙만 자동으로 읽는다. `cwd`를 `%s`로 두고 "
@@ -139,6 +140,8 @@ R_DEPLOYED = ("front-wiki 배포본은 손으로 고치지 않는다 (해시로 
               "`.claude/docs/fw/`는 front-wiki의 파일을 고친 뒤 scripts/release.py로 다시 복사한다.")
 R_DEPLOYED_COPY = ("이 파일은 위키 관리자가 한곳에서 고쳐 내려보내는 사본이라 여기서 고치지 않는다. 여기서 고치면 "
                    "다음 배포 때 되돌아간다. 바꿀 내용이 있으면 고치지 말고 사용자에게 알려 관리자에게 전하게 한다.")
+R_PAGE_COPY = ("이 앱의 지식 문서는 손으로 고치지 않는다 (해시로 추적해 다음 승인이 막힌다). `/context-digest`로 본문을 "
+               "고쳐 사용자의 승인을 받으면 그때 이 파일이 다시 쓰인다.")
 
 
 def _existing(path: str) -> str:
@@ -163,6 +166,11 @@ def projects_at(path: str) -> list:
         return projects.for_folder(place, PROJECTS_DIR)
     except Exception:  # noqa: BLE001 - an unreadable project never blocks a call
         return []
+
+
+def holds(project, path: str) -> bool:
+    """Whether `path`, in the project's repository, is in its app folder (in any worktree, also one not there yet)."""
+    return "/" + project.prefix in path
 
 
 def known_projects() -> list:
@@ -317,11 +325,31 @@ def bad_title(command: str, project) -> Optional[str]:
     return "지금 제목: %s" % value[:60]
 
 
+def _head(cmd: str, cwd: str) -> str:
+    """The branch a PR command is about: `--head`, else the one checked out where it runs; "" when
+    unknown (also on a trunk: the PR is then named by its number)."""
+    named = _HEAD.search(cmd)
+    if named:
+        return named.group(1).split(":")[-1]
+    place = _works_in(cmd, cwd)
+    if not projects_at(place):
+        return ""
+    try:
+        done = subprocess.run(["git", "-C", _existing(place), "branch", "--show-current"],
+                              capture_output=True, text=True, timeout=projects.GIT_TIMEOUT)
+    except (OSError, subprocess.SubprocessError):
+        return ""
+    name = done.stdout.strip() if done.returncode == 0 else ""
+    return "" if name in ("main", "master") else name
+
+
 def check_bash(command: str, cwd: str) -> Optional[str]:
     cmd = strip_texts(command)
     names = [] if _ALLOW_BRANCH.search(cmd) else new_branches(cmd)
     create, titled = _PR_CREATE.search(cmd), _PR_TITLED.search(cmd)
     about = targets(cmd, cwd) if names or create or titled else []
+    head = _head(cmd, cwd) if create or titled else ""
+    about_pr = [p for p in _pr_projects(cmd, about) if not head or p.own_branch(head)]
     for name in names:
         for project in about:
             if not project.branch_ok(name):
@@ -340,11 +368,11 @@ def check_bash(command: str, cwd: str) -> Optional[str]:
     if create:
         base = _BASE.search(create.group(1))
         given = base.group(1) if base else None
-        for project in _pr_projects(cmd, about):
+        for project in about_pr:
             if not project.base_ok(given):
                 return R_BASE % (project.key, project.pr_base, "--base %s" % given if given else "--base 없음")
     if titled:
-        for project in _pr_projects(cmd, about):
+        for project in about_pr:
             why = bad_title(command, project)
             if why:
                 return R_TITLE % (project.key, project.pr_title, why)
@@ -353,13 +381,16 @@ def check_bash(command: str, cwd: str) -> Optional[str]:
 
 def check_path(path: str) -> Optional[str]:
     path = os.path.abspath(os.path.expanduser(path))
-    for project in projects_at(os.path.dirname(path)) or [None]:
+    about = projects_at(os.path.dirname(path))
+    for project in [p for p in about if holds(p, path)] if about else [None]:
         for pattern in (project.generated if project else ()) or (_GENERATED,):
             if projects.search(pattern, path):
                 return R_GENERATED % pattern
     beside = _COPIED.match(path)
     if _DEPLOYED.search(path) or (beside and os.path.isfile(os.path.join(beside.group(1), "docs", "fw", copied.MARK))):
-        return R_DEPLOYED_COPY if copied.app_of(ROOT) else R_DEPLOYED
+        if not copied.app_of(ROOT):
+            return R_DEPLOYED
+        return R_PAGE_COPY if _PAGE.search(path) else R_DEPLOYED_COPY
     return None
 
 

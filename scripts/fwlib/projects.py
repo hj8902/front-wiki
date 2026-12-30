@@ -8,6 +8,8 @@ names no organization, repository or channel.
       "key": "acme-shop",                         required; the wiki key of the project
       "remote": "github.example.com/acme/front",  host/owner/name of origin, any spelling
       "branch_name": "^(?:[a-z]{2,6}-\\d+)$",     new branch names must match (case ignored)
+      "work_branch": "^abc-",                     branches of this app's work; the rest of a repository
+                                                  with several apps is other people's
       "pr_base": "^release-",                     a PR must name a base that matches
       "pr_title": "^\\[[A-Z]+-\\d+\\]\\s*\\S",    a PR title must match
       "work_skill": "acme-shop-feature",          the skill a work session of this project starts with
@@ -18,7 +20,7 @@ names no organization, repository or channel.
       "topics": ["결제", "배포·환경"],              order of the topic sections in the doc index
       "plugins": {"acme-review@acme-plugins":     Claude Code plugins the work uses, each with the
           "https://github.example.com/acme/plugins.git"},    git address of its marketplace
-      "fact_base": "origin/main"                  the branch project facts are checked against
+      "fact_base": "origin/main"                  the branch `sync.py --pull` follows and facts are read from
     }
 
 A field left out switches its check off (`generated` falls back to `hook_guard`'s common pattern). A file that does not parse raises `ConfigError` from
@@ -51,8 +53,8 @@ from fwlib import frontmatter
 
 CONFIG = Path(".claude") / "fw-project.json"
 GIT_TIMEOUT = 5
-_TEXT = ("remote", "branch_name", "pr_base", "pr_title", "work_skill", "fact_base")
-_PATTERNS = ("branch_name", "pr_base", "pr_title")
+_TEXT = ("remote", "branch_name", "work_branch", "pr_base", "pr_title", "work_skill", "fact_base")
+_PATTERNS = ("branch_name", "work_branch", "pr_base", "pr_title")
 _LISTS = ("memory_dirs", "slack_no_post", "generated", "topics")
 _PATTERN_LISTS = ("generated",)
 
@@ -115,6 +117,7 @@ class Project:
     folder: Path
     remote: str = ""
     branch_name: str = ""
+    work_branch: str = ""
     pr_base: str = ""
     pr_title: str = ""
     work_skill: str = ""
@@ -128,6 +131,17 @@ class Project:
 
     def branch_ok(self, name: str) -> bool:
         return not self.branch_name or bool(search(self.branch_name, name, re.I))
+
+    @property
+    def prefix(self) -> str:
+        """The app folder below the repository root (`apps/shop/`); "" when the repository is the project."""
+        return prefix_of(self.folder) or ""
+
+    def own_branch(self, name: str) -> bool:
+        """Whether `name` is a branch of this project's work, and not of another app in the repository.
+
+        A project that names no `work_branch`, or that has the repository to itself, owns every branch."""
+        return not self.work_branch or not self.prefix or search(self.work_branch, name, re.I) is not False
 
     def base_ok(self, base: Optional[str]) -> bool:
         """A project that names a base pattern needs a base, so a PR without one is not ok."""

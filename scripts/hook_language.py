@@ -1,13 +1,5 @@
 """Claude Code hooks that refuse user-facing text written in English.
 
-Register in `~/.claude/settings.json` (`scripts/setup_machine.sh` does it):
-
-    {"hooks": {
-      "PreToolUse": [{"matcher": "*", "hooks": [{"type": "command",
-        "command": "python3 -I ~/Documents/repositories/front-wiki/scripts/hook_language.py"}]}],
-      "Stop": [{"hooks": [{"type": "command",
-        "command": "python3 -I ~/Documents/repositories/front-wiki/scripts/hook_language.py"}]}]}}
-
 Reads the hook JSON on stdin and acts on `hook_event_name`:
 
 - `PreToolUse` — the texts the app shows from the call (`wrap_up`: recap, ask, button labels;
@@ -23,7 +15,7 @@ Reads the hook JSON on stdin and acts on `hook_event_name`:
   (`stop_hook_active` lets the second stop through, so a session can never loop here).
 
 "English prose" is judged on what is left once code spans, fenced blocks, URLs and paths are
-taken out: at least MIN_WORDS plain English words (identifiers such as `camelCase`, `ALLCAPS`
+taken out (any token that holds one of `/ \\ _ . # = : @` counts as one): at least MIN_WORDS plain English words (identifiers such as `camelCase`, `ALLCAPS`
 and words with digits do not count) and more than RATIO times as many of them as words with
 Hangul. So a reply that is only a command, a path or an identifier passes, a Korean sentence
 with a few English terms passes, and an English answer that merely quotes some Korean does

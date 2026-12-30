@@ -4,8 +4,8 @@ A page's file name and its `[[slug]]` links come from the slug the bundle was bo
 the claim is later corrected against the code, the title and body change but the slug keeps
 saying the old claim. `rename` moves everything that carries the slug: the bundle and its
 approve bodies, the local meta, the deployed rules/doc files and index line, and the
-`[[old]]` links in other bundles' bodies (those pages are re-approved so their deployed text
-follows).
+`[[old]]` links in other bundles' bodies (approved project pages among them are re-approved so
+their deployed text follows).
 
 Project pages only, and not `always`/`pre_read` ones (their instruction-file line carries the
 slug too; retitle those by hand). Nothing is written when a deployed file was edited since

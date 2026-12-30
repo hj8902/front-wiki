@@ -1,4 +1,4 @@
-"""Deploy approved pages: user-global layer by default, one project with --key.
+"""Deploy approved pages: user-global layer by default, one project with --key (a project's copy: --key only).
 
     python3 -I scripts/sync.py [--key KEY [--pull]] [--apply] [--accept PATH] [--rebuild-index]
                                [--claude-dir ~/.claude]
@@ -18,7 +18,7 @@ With --key, `dangling-link: <slug>: [[target]]` (stderr) names a link in a deplo
 target is not a deployed page of that key.
 With --key, `stale-path: <slug>: <glob>` (stderr) names a rule glob that matches nothing under
 the deploy root, so the rule never loads; fix it with `candidates.py amend <id> --paths`.
-Exit codes: 0 ok, 2 limit exceeded, blocked or missing target, stale path, dangling link, or any other error.
+Exit codes: 0 ok, 2 limit exceeded, blocked, missing or conflicting page, stale path, dangling link, or any other error.
 """
 from __future__ import annotations
 

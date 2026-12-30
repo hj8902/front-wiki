@@ -1,4 +1,4 @@
-"""Read-only reports over `_local/candidates/` and the approved pages (`candidates.py report`)."""
+"""Read-only reports over `_local/candidates/` and the approved pages (`candidates.py report`, `check` and `approve`)."""
 from __future__ import annotations
 
 from pathlib import Path
@@ -79,8 +79,8 @@ def _same_text(a: str, b: str) -> bool:
 def drift(local_dir: Path, wiki_dir: Path, projects_dir: Path) -> List[str]:
     """`<id>: <field> differs from <page>` for every approved bundle whose page says something
     else: the settings both carry (title, line, asks, scope, always/pre_read, layer/type/key)
-    and the body (`_local/bodies/<id>.md` against what was deployed; a rules file carries only
-    요지 and 적용). The bundle and its body file are what the next approval reads, so they must
+    and the body (`_local/bodies/<id>.md` against the page or the deployed doc; a page with only a
+    rules file has no body to compare). The bundle and its body file are what the next approval reads, so they must
     say what is out there. A page whose source is the repo (`managed_by: repo`) or that was
     never written is skipped; the evidence count is not compared (new evidence waits for a
     re-approval). Reads files only: ~0.1 s for 200 pages."""
@@ -116,7 +116,7 @@ def drift(local_dir: Path, wiki_dir: Path, projects_dir: Path) -> List[str]:
 
 
 def topics(local_dir: Path, wiki_dir: Optional[Path], projects_dir: Optional[Path]) -> str:
-    """Every candidate (all statuses), then every page listed in an index, one per line:
+    """Every candidate (all statuses), then every page (index row or page file), one per line:
     `<id or page:ref> | <layer>/<type>[/<key>] | <title> | <status>` (digest's match list)."""
     lines = ["%s | %s | %s | %s" % (m["id"], _layer_label(m), m.get("title"), m.get("status"))
              for m in candidates.load_all(local_dir)]

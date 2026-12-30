@@ -12,6 +12,8 @@ What differs in a copy:
 - the hooks step aside (`superseded`) on a machine whose `~/.claude/settings.json` already runs the
   same hook from a front-wiki checkout, so nothing is said or checked twice; the commands go on in
   that checkout (`hand_over`), so one machine keeps one set of records
+
+Where a text in these scripts says `_local/`, a copy uses `state_dir`: `.git/front-wiki/`.
 """
 from __future__ import annotations
 

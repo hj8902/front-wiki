@@ -6,8 +6,8 @@
     python3 -I scripts/candidates.py reject <id> [--reason "..."]
     python3 -I scripts/candidates.py adopt <id> [<id> ...] --from PATH   # repo-side edit -> evidence
     python3 -I scripts/candidates.py merge <id> --into <id>          # fold a duplicate bundle
-    python3 -I scripts/candidates.py check                            # duplicate / claim-divergence shortlist
-    python3 -I scripts/candidates.py amend <id> [--title T] [--paths a,b] [--topic T] [--ask Q]… [--unshipped|--shipped]  # fix title / rules globs / index section / hold until the feature is on main
+    python3 -I scripts/candidates.py check                            # likely duplicates; exit 2 when a page differs from its bundle
+    python3 -I scripts/candidates.py amend <id> [--title T] [--paths a,b] [--topic T] [--line L] [--ask Q]… [--unshipped|--shipped]  # fix title / rules globs / index section / hold until the feature is on main
     python3 -I scripts/candidates.py rename <id> --slug <new-slug> [--apply]  # project page: new file name, links follow
     python3 -I scripts/candidates.py recheck [--apply]              # judge pending bundles again (after a criteria change)
     python3 -I scripts/candidates.py report [--undigested [--limit N] | --topics | --claims <id>]
@@ -55,7 +55,7 @@ def _parser() -> argparse.ArgumentParser:
                    help="do not copy approved wiki pages to the user-global layer afterwards")
     p.add_argument("--checked", metavar="COMMIT",
                    help="projects pages: the origin/main commit the body was checked against "
-                        "(required unless --dry-run; recorded in _local/verify/<key>.json)")
+                        "(required unless --dry-run; recorded in <local-dir>/verify/<key>.json)")
     p = sub.add_parser("reject", parents=[common])
     p.add_argument("id")
     p.add_argument("--reason", default="-")
@@ -141,7 +141,7 @@ def _approve(args) -> int:
                          % (args.id, args.local_dir / candidates.OWNER_FILE))
     if cand.get("pre_read") and copied.app_of(REPO_DIR):
         raise ValueError("%s: a pre_read page writes to this person's own ~/.claude/CLAUDE.md; from a project's "
-                         "copy only the repository is written. Give it `amend --paths` or make it a doc" % args.id)
+                         "copy only the repository is written. Leave it to the wiki owner, or reject it and judge it again as a doc" % args.id)
     _check_rewritten(args, cand)
     if cand.get("layer") == "projects":
         _check_leaks(args, cand)
@@ -177,9 +177,10 @@ def _check_rewritten(args, cand: dict) -> None:
     changed = cand.get("main_changed")
     if changed and args.body.stat().st_mtime <= float(changed):
         raise ValueError(
-            "%s: main changed this page after the body was written. Read _local/incoming/%s/%s.md, "
+            "%s: main changed this page after the body was written. Read %s, "
             "write the merged text into %s, then approve again"
-            % (args.id, cand.get("key"), candidates.slug_of(args.id), args.body))
+            % (args.id, args.local_dir / "incoming" / str(cand.get("key")) / (candidates.slug_of(args.id) + ".md"),
+               args.body))
 
 
 def _check_leaks(args, cand: dict) -> None:

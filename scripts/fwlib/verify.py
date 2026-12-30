@@ -4,7 +4,7 @@ A project page is true only as long as the code it describes stays the same. `ma
 per page, the commit of `origin/main` the page was last checked against
 (`_local/verify/<key>.json`). `recheck` then lists every approved page whose body names a
 file (a backticked path) that changed on main since that commit, or that was never checked.
-Nothing here edits a page: it only says where to look (`scripts/verify.py` is the CLI).
+Nothing here edits a page: it only says where to look (CLI: `scripts/verify.py`, in front-wiki only).
 """
 from __future__ import annotations
 

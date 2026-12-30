@@ -216,6 +216,45 @@ class BranchTest(unittest.TestCase):
         self.assertIsNone(self.denied("FW_ALLOW_BRANCH=1 git checkout -b spike/zero-upgrade", SHOP_WORKTREE))
 
 
+class OneAppOfManyTest(unittest.TestCase):
+    """The PR form of an app is not asked of another app's work in the same repository."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.repo = os.path.join(TMP, "many")
+        _repo(cls.repo, "many", "apps/cart", {
+            "key": "acme-cart", "branch_name": BRANCH, "work_branch": r"^(?:abc-\d+|ai-context$)",
+            "pr_base": "^release-", "pr_title": r"^\[ABC-\d+\] ", "generated": [r"/gen/"]})
+
+    @classmethod
+    def tearDownClass(cls):
+        shutil.rmtree(os.path.join(LISTED, "acme-cart"))
+
+    def denied(self, command, branch):
+        subprocess.run(["git", "-C", self.repo, "symbolic-ref", "HEAD", "refs/heads/" + branch], check=True)
+        return hg.check_bash(command, self.repo)
+
+    def test_pr_form_follows_the_branch(self):
+        create = "gh pr create --base main --title 'fix: x'"
+        for branch in ("xyz-3", "fix-something", "release-ab12"):
+            self.assertIsNone(self.denied(create, branch), branch)
+        for branch in ("abc-3", "ABC-3", "ai-context"):
+            self.assertIn("대상 브랜치", self.denied(create, branch) or "", branch)
+        self.assertIn("대상 브랜치", self.denied(create + " --head abc-3", "xyz-3") or "")
+        self.assertIsNone(self.denied(create + " --head me:xyz-3", "abc-3"))
+        self.assertIn("PR 제목", self.denied("gh pr edit 12 --title 'fix: x'", "main") or "")
+
+    def test_a_branch_without_a_ticket_is_still_refused(self):
+        why = self.denied("git switch -c fix-something", "main")
+        self.assertIn("사용자에게 묻는다", why)
+        self.assertIsNone(self.denied("git switch -c xyz-3", "main"))
+        self.assertIsNone(self.denied("FW_ALLOW_BRANCH=1 git switch -c fix-something", "main"))
+
+    def test_generated_files_are_the_apps_own(self):
+        self.assertIsNotNone(hg.check_path(os.path.join(self.repo, "apps/cart/gen/a.ts")))
+        self.assertIsNone(hg.check_path(os.path.join(self.repo, "apps/desk/gen/a.ts")))
+
+
 class PathTest(unittest.TestCase):
     def test_generated_types_are_denied_services_are_not(self):
         base = SHOP_WORKTREE + "/apps/shop/src/api-generated/core/"
@@ -233,6 +272,15 @@ class PathTest(unittest.TestCase):
                      SHOP_WORKTREE + "/apps/shop/.claude/rules/fw-a.md",
                      "/Users/x/.claude/wiki/judgment/a.md"):
             self.assertIn("배포본", hg.check_path(path), path)
+
+    def test_a_copy_says_how_each_file_is_changed(self):
+        old = hg.copied.app_of
+        hg.copied.app_of = lambda _root: SHOP
+        self.addCleanup(setattr, hg.copied, "app_of", old)
+        base = SHOP + "/apps/shop/"
+        for name, way in (("docs/ai-context/fact/a.md", "/context-digest"), (".claude/rules/fw-a.md", "/context-digest"),
+                          (".claude/rules/fw-common.md", "관리자"), (".claude/docs/fw/wiki/a.md", "관리자")):
+            self.assertIn(way, hg.check_path(base + name), name)
 
     def test_reviewer_and_skill_are_denied_only_beside_a_copy(self):
         with tempfile.TemporaryDirectory() as app:

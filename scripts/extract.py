@@ -5,7 +5,7 @@
 On a machine that is not the wiki owner's, only what was said in a connected project is kept: the
 rest of that person's sessions is nobody's business here. In a project's copy it is only that
 project, from the day the copy was first used (`copied.started`). `--mark-seen` keeps nothing and moves the
-cursors to the end, so a machine starts from today (`setup_machine.sh` runs it once).
+cursors to the end, so a machine starts from today.
 
 Prints one line: `files=N new=N dedup=N roots=N`.
 """
@@ -33,7 +33,7 @@ from fwlib.state import State  # noqa: E402
 REPO_DIR = Path(__file__).resolve().parent.parent
 STATE_FILE = "state.json"
 RAW_DIR = "raw"
-SETUP_FILE = "setup.json"  # written by setup_machine.sh
+SETUP_FILE = "setup.json"
 PREV_LIMIT = 800   # previous_assistant_text's default limit
 
 
@@ -161,7 +161,8 @@ def run(projects_dir: Path, local_dir: Path, repos_root: Path, dry_run: bool = F
 
 
 def repos_folder(local_dir: Path) -> Path:
-    """Where this machine keeps its repositories: what setup_machine.sh was told, else the usual place."""
+    """Where this machine keeps its repositories: in a copy the folder of its repository, else what `setup.json` says,
+    else the usual place."""
     try:
         saved = json.loads((Path(local_dir) / SETUP_FILE).read_text(encoding="utf-8")).get("repos")
     except (OSError, ValueError, AttributeError):
@@ -186,7 +187,7 @@ def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--projects-dir", type=Path, default=home / ".claude" / "projects")
     parser.add_argument("--local-dir", type=Path, default=copied.state_dir(REPO_DIR))
-    parser.add_argument("--repos-root", type=Path, help="default: the folder given to setup_machine.sh; in a copy, the folder its repository is in")
+    parser.add_argument("--repos-root", type=Path, help="default: the folder this copy's repository is in, else the one in setup.json")
     parser.add_argument("--dry-run", action="store_true")
     parser.add_argument("--mark-seen", action="store_true")
     args = parser.parse_args(argv)

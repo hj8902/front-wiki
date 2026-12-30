@@ -1,6 +1,6 @@
 """What the digest left for a person to decide, and what was approved but is not yet where
 other people (and other checkouts) get it (`scripts/publish.py` is the CLI, `hook_prompt.py`
-shows both on every prompt of the session whose folder is front-wiki).
+shows both next to the queue).
 
 Why this exists: the queue in `fwlib/pipeline.py` ends at "digested". After that two things
 were left to memory and both were dropped (2026-12-28): bundles waiting for approval piled up
@@ -12,8 +12,9 @@ Two facts are computed, neither is stored as a stage:
     unasked      review bundles the user has not been shown yet (`mark_asked` records the ids
                  shown, so the same list is not asked twice; a new bundle asks again)
     unpublished  per target, files changed and commits no remote has, limited to the deployed
-                 folders: `wiki/` here, `docs/ai-context` and `.claude/rules` under each
-                 project's `deploy_root`
+                 paths: `wiki/` here; under each project's `deploy_root`
+                 `docs/ai-context`, `.claude/rules`, the instruction files and
+                 `.claude/fw-project.json`
 
 What differs per project lives in the head of `projects/<key>/index.md` (that folder is not
 tracked, so no company value enters this repo):

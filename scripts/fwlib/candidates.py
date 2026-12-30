@@ -2,9 +2,9 @@
 and approved pages (approval lives in `fwlib.approve`, the read-only reports in
 `fwlib.report`).
 
-The digest LLM only emits judgment JSON and page bodies; this module owns every write to
-`_local/candidates/` and `_local/rejected.md`. Invariants: a candidate file or evidence item
-is never deleted, and `edited` is never overwritten.
+The digest LLM emits judgment JSON and page bodies, and by hand writes only a candidate's `edited`.
+Invariants: an evidence item is never deleted (`rename` moves a candidate file to its new id), and
+`edited` is never overwritten.
 """
 from __future__ import annotations
 
@@ -27,7 +27,6 @@ REJECTED_FILE = "rejected.md"
 STATUSES = ("pending", "review", "approved", "approved-undeployed", "rejected")
 OPEN_STATUSES = ("pending", "review")
 APPROVED_STATUSES = ("approved", "approved-undeployed")
-IMPORT_SOURCES = ("memory", "rules", "slack")  # already filtered by a person: one is enough
 REPO_EDIT_SOURCE = "repo-edit"  # a repo-side edit taken in by `adopt` (fwlib.adopt)
 SLACK_SOURCE = "slack"
 # One piece of such evidence sends a wiki bundle to review. A Slack thread is not here: other
@@ -401,7 +400,7 @@ def _target(cands: Dict[str, dict], item: dict, ev: dict, taken: set,
             projects_dir: Optional[Path] = None) -> Tuple[dict, bool]:
     """(candidate to receive `ev`, whether it is new).
 
-    A candidate from before this batch (`earlier` ids) is joined only by a rerun of the same
+    Without a `match`, a candidate from before this batch (`earlier` ids) is joined only by a rerun of the same
     judgment. A candidate created earlier in this batch (`batch` ids, creation order) is
     joined by the same topic from another section; two items of one judgment (same section
     uuid) never merge into each other. A `page:` match joins the candidate that produced the
@@ -544,7 +543,7 @@ def amend(local_dir: Path, cid: str, title: Optional[str] = None,
     A page that is already approved (or back for re-approval) cannot be marked.
 
     `asks` are the questions the page is there to answer: `ask.py` weighs them above the body,
-    and an approval is refused while one of them does not find the page. `asks=[]` clears them.
+    and an approval that would newly keep one of them from finding the page is refused. `asks=[]` clears them.
     `line` is the one line an `always`/`pre_read` page puts in the instruction file.
     Returns the saved bundle."""
     meta = load(local_dir, cid)
