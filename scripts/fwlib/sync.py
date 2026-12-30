@@ -42,14 +42,15 @@ CROWDED_PAGES = 40   # above this many pages, the CROWDED_LIST oldest are listed
 CROWDED_LIST = 10
 WIKI_OUT_DIR = "wiki"  # `<claude_dir>/wiki/`: every approved wiki page and its topic index
 WIKI_INDEX_SLUG = "wiki-index"
-WIKI_INDEX_LINE = ("설계·판단·질문 전에 `python3 -I ~/Documents/repositories/front-wiki/scripts/ask.py "
-                   "\"<질문>\" [--key <레포-앱>]`를 돌려 상위 쪽을 연다 (주제별 목차: `~/.claude/wiki/index.md`).")
+_ASK = str(Path(__file__).resolve().parents[1] / "ask.py").replace(str(Path.home()), "~", 1)  # of this checkout
+WIKI_INDEX_LINE = ("설계·판단·질문 전에 `python3 -I %s "
+                   "\"<질문>\" [--key <레포-앱>]`를 돌려 상위 쪽을 연다 (주제별 목차: `~/.claude/wiki/index.md`)." % _ASK)
 AI_CONTEXT_INDEX_SLUG = "ai-context-index"
 AI_CONTEXT_INDEX_LINE = "설계·판단·질문 전에 `docs/ai-context/index.md`를 읽는다."
 WIKI_OUT_PREAMBLE = (
     "# 엔지니어링 위키 목차\n\n"
-    "front-wiki가 배포한 회사 무관 판단·설계·구현 지식. 설계·판단·질문 전에 주제 섹션을 훑고 해당 쪽을 연다.\n"
-    "질문 한 줄로 찾으려면: `python3 -I ~/Documents/repositories/front-wiki/scripts/ask.py \"<질문>\"`")
+    "회사 무관 판단·설계·구현 지식. 설계·판단·질문 전에 주제 섹션을 훑고 해당 쪽을 연다.\n"
+    "질문 한 줄로 찾으려면: `python3 -I %s \"<질문>\"`" % _ASK)
 
 
 def _sha256(text: str) -> str:

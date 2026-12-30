@@ -37,12 +37,14 @@ from typing import List, Optional, Tuple
 from fwlib import frontmatter
 from fwlib.state import State
 
-START_MARKER = "<!-- front-wiki:start -->"
-END_MARKER = "<!-- front-wiki:end -->"
+START_MARKER = "<!-- fw-block:start -->"
+END_MARKER = "<!-- fw-block:end -->"
+_MARKER = r"<!-- (?:fw-block|[a-z]+-wiki):%s -->"  # the second is what blocks written before are marked with
+_START_RE, _END_RE = re.compile(_MARKER % "start"), re.compile(_MARKER % "end")
 RULES_BODY_LIMIT = 15
 RULES_PREFIX = "fw-"
 STATUSES = ("created", "updated", "unchanged", "blocked", "deleted", "moved", "missing")
-_GENERATED_RE = re.compile(r"^<!-- generated from front-wiki/.* -->$")
+_GENERATED_RE = re.compile(r"^<!-- generated from \S+ -->$")
 BLOCK_KEY_SUFFIX = "#block"
 
 
@@ -124,12 +126,12 @@ def has_block(text: str) -> bool:
 def _find_block(text: str) -> Optional[Tuple[int, int]]:
     """Return (start, end) line indexes of the markers, or None if no block."""
     lines = [_strip_eol(line) for line in _split_lines(text)]
-    starts = [i for i, line in enumerate(lines) if line == START_MARKER]
-    ends = [i for i, line in enumerate(lines) if line == END_MARKER]
+    starts = [i for i, line in enumerate(lines) if _START_RE.fullmatch(line)]
+    ends = [i for i, line in enumerate(lines) if _END_RE.fullmatch(line)]
     if not starts and not ends:
         return None
     if len(starts) != 1 or len(ends) != 1 or ends[0] < starts[0]:
-        raise ValueError("malformed front-wiki block: %d start, %d end markers" % (len(starts), len(ends)))
+        raise ValueError("malformed fw block: %d start, %d end markers" % (len(starts), len(ends)))
     return starts[0], ends[0]
 
 
@@ -152,7 +154,7 @@ def block_lines(path: Path) -> List[str]:
 def update_block(path: Path, lines: List[str], limit: int) -> str:
     """Return the content of `path` with the marked block set to `lines` (does not write)."""
     for line in lines:
-        if "\n" in line or "\r" in line or START_MARKER in line or END_MARKER in line:
+        if "\n" in line or "\r" in line or _START_RE.search(line) or _END_RE.search(line):
             raise ValueError("block line must be one line without markers: %r" % line)
     if len(lines) > limit:
         raise LimitError("new block has %d lines, limit is %d" % (len(lines), limit))
@@ -352,7 +354,7 @@ def rules_total_lines(rules_dir: Path) -> int:
 
 
 def generated_marker(origin: str) -> str:
-    return "<!-- generated from front-wiki/%s -->" % origin
+    return "<!-- generated from %s -->" % origin
 
 
 def strip_generated(body: str) -> str:

@@ -6,14 +6,14 @@
     python3 -I scripts/pipeline.py digested      # runs extraction, refuses while sections are unjudged
     python3 -I scripts/pipeline.py status
 
-In a project's copy the queue is in the repository's `.git/front-wiki/`; on a machine that uses a
-front-wiki checkout the copy hands the command over to it. A copy has no tally: `digested` is the
+In a project's copy the queue is in the repository's `.git/fw/`; on a machine that uses a
+wiki checkout the copy hands the command over to it. A copy has no tally: `digested` is the
 last step of `/context-digest`, and sessions of that repository are shown what waits.
 
 `add` is the last step of a work skill's `done` (the ticket key is the id). `tallied` is the last
 step of `/gap-tally`, `digested` the last step of `/wiki-digest`; it refuses while a raw section is
 not judged. `hook_prompt.py` shows what is waiting on every prompt of a session whose folder is
-front-wiki, and of a project's session on a machine that is not the wiki owner's. See `fwlib/pipeline.py` for why.
+the wiki repository, and of a project's session on a machine that is not the wiki owner's. See `fwlib/pipeline.py` for why.
 """
 from __future__ import annotations
 

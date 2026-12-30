@@ -1,4 +1,4 @@
-"""Whether these scripts run from a project's copy of front-wiki, and what differs there.
+"""Whether these scripts run from a project's copy of the wiki repository, and what differs there.
 
 `scripts/release.py` puts a copy of what a work session needs into a project's app folder,
 `<app>/.claude/docs/fw/`, laid out like this repository (`wiki/`, `persona/`, `scripts/`). People who
@@ -10,10 +10,10 @@ What differs in a copy:
   after the copy was first used here (`started`)
 - what a hook writes goes under the repository's `.git`, shared by its worktrees and never committed
 - the hooks step aside (`superseded`) on a machine whose `~/.claude/settings.json` already runs the
-  same hook from a front-wiki checkout, so nothing is said or checked twice; the commands go on in
+  same hook from a wiki checkout, so nothing is said or checked twice; the commands go on in
   that checkout (`hand_over`), so one machine keeps one set of records
 
-Where a text in these scripts says `_local/`, a copy uses `state_dir`: `.git/front-wiki/`.
+Where a text in these scripts says `_local/`, a copy uses `state_dir`: `.git/fw/`.
 """
 from __future__ import annotations
 
@@ -29,11 +29,11 @@ PLACE = Path(".claude") / "docs" / "fw"
 MARK = "COPY.json"
 STARTED_FILE = "started"
 BEFORE_FILE = "memory-before.json"
-REGISTERED = "hook_prompt.py"  # the hook that tells a front-wiki checkout is in use on this machine
+REGISTERED = "hook_prompt.py"  # the hook that tells a wiki checkout is in use on this machine
 
 
 def app_of(root) -> Optional[Path]:
-    """The app folder that holds the copy at `root`; None when `root` is front-wiki itself."""
+    """The app folder that holds the copy at `root`; None when `root` is the wiki repository itself."""
     root = Path(root)
     return root.parents[len(PLACE.parts) - 1] if (root / MARK).is_file() else None
 
@@ -57,7 +57,7 @@ def state_dir(root) -> Path:
     """Where the scripts at `root` keep what they write."""
     app = app_of(root)
     shared = _git_dir(app) if app else None
-    return shared / "front-wiki" if shared else Path(root) / "_local"
+    return shared / "fw" if shared else Path(root) / "_local"
 
 
 def projects_dir(root) -> Path:
@@ -121,7 +121,7 @@ def superseded(script) -> bool:
 
 
 def hand_over(script) -> None:
-    """In a copy, on a machine that uses a front-wiki checkout: go on as that checkout's same command."""
+    """In a copy, on a machine that uses a wiki checkout: go on as that checkout's same command."""
     script = Path(os.path.realpath(script))
     if app_of(script.parent.parent) is None:
         return

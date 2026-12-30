@@ -19,7 +19,7 @@ asks `gh pr list --head <branch> --state all` on the host of the `origin` remote
 
 Skipped: `--dry-run`/`-n`, `--delete`/`-d`, `--tags`, `--mirror`, `--all`, `--prune`, pushes to
 main/master/develop. The text of heredocs and message arguments is not looked at.
-`FRONT_WIKI_PUSH_HOOK=off` turns the PR notice off; a queue entry is still stamped. `gh` gets 10 seconds; when it fails or anything
+`FW_PUSH_HOOK=off` turns the PR notice off; a queue entry is still stamped. `gh` gets 10 seconds; when it fails or anything
 unexpected happens the hook exits 0 without output. Standard library only.
 """
 from __future__ import annotations
@@ -228,7 +228,7 @@ def main() -> int:
             stamp(event)
     except Exception:  # noqa: BLE001
         return 0
-    if os.environ.get("FRONT_WIKI_PUSH_HOOK", "").lower() == "off":
+    if os.environ.get("FW_PUSH_HOOK", "").lower() == "off":
         return 0
     try:
         out = decide(event) if isinstance(event, dict) else None

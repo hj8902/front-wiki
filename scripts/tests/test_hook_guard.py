@@ -344,7 +344,7 @@ class DecideAndCliTest(unittest.TestCase):
         code, out = self._run(payload)
         self.assertEqual(code, 0)
         self.assertEqual(json.loads(out)["hookSpecificOutput"]["permissionDecision"], "deny")
-        self.assertEqual(self._run(payload, {"FRONT_WIKI_GUARD_HOOK": "off"}), (0, ""))
+        self.assertEqual(self._run(payload, {"FW_GUARD_HOOK": "off"}), (0, ""))
         self.assertEqual(self._run("{broken"), (0, ""))
 
 

@@ -123,7 +123,7 @@ class DecideAndCliTest(unittest.TestCase):
         payload = json.dumps({"hook_event_name": "PostToolUse", "tool_name": "Bash", "cwd": "/nonexistent-dir",
                               "tool_input": {"command": "git push"}})
         self.assertEqual(self._run(payload), (0, ""))
-        self.assertEqual(self._run(payload, {"FRONT_WIKI_PUSH_HOOK": "off"}), (0, ""))
+        self.assertEqual(self._run(payload, {"FW_PUSH_HOOK": "off"}), (0, ""))
         self.assertEqual(self._run("{broken"), (0, ""))
 
 

@@ -81,6 +81,29 @@ class ReleaseTest(unittest.TestCase):
         self.assertFalse(stray.exists())
         self.assertFalse([c for c in self.put() if c.status != "unchanged"])
 
+    def test_no_copied_file_names_the_wiki_repository(self):
+        name = re.compile("front[-_ ]?" + "wiki", re.I)
+        self.assertEqual([rel for rel, text in release.plan(ROOT, self.app, VERSION).items() if name.search(rel + text)], [])
+
+    def test_generated_lines_of_an_earlier_form_are_renewed(self):
+        old = "old" + "-wiki"
+        rule = self.app / ".claude" / "rules" / "fw-a.md"
+        rule.parent.mkdir()
+        rule.write_text("---\npaths:\n- src/**\n---\n<!-- generated from %s/projects/acme-shop/a.md -->\n\n## 요지\n%s 이야기\n"
+                        % (old, old), encoding="utf-8")
+        index = self.app / "docs" / "ai-context" / "index.md"
+        index.write_text("# 목차\n\n%s가 배포한 이 앱의 사실·규칙·사건. 훑는다.\n" % old, encoding="utf-8")
+        told = self.app / "AGENTS.md"
+        told.write_text("# 앱\n\n<!-- %s:start -->\n\n줄 <!-- fw:a -->\n\n<!-- %s:end -->\n\n끝\n" % (old, old), encoding="utf-8")
+        release.release(ROOT, self.app, VERSION, False)
+        self.assertIn(old + ":start", told.read_text(encoding="utf-8"))
+        self.put()
+        self.assertIn("---\n<!-- generated from projects/acme-shop/a.md -->\n\n## 요지\n%s 이야기\n" % old, rule.read_text(encoding="utf-8"))
+        self.assertEqual(index.read_text(encoding="utf-8"), "# 목차\n\n이 앱의 사실·규칙·사건. 훑는다.\n")
+        self.assertEqual(told.read_text(encoding="utf-8"), "# 앱\n\n%s\n\n줄 <!-- fw:a -->\n\n%s\n\n끝\n"
+                         % (deploy.START_MARKER, deploy.END_MARKER))
+        self.assertFalse([c for c in self.put() if c.status != "unchanged"])
+
     def test_dry_run_writes_nothing(self):
         release.release(ROOT, self.app, VERSION, False)
         self.assertFalse((self.app / copied.PLACE).exists())
@@ -127,7 +150,7 @@ class ReleaseTest(unittest.TestCase):
         self.assertIn("a.ts", self.hook("hook_review.py", push))
         self.hook("hook_review.py", {"hook_event_name": "SubagentStop", "agent_type": "code-reviewer", "cwd": str(self.app),
                                      "last_assistant_message": "결론: 푸시 가능\n상태: 발견 0건"})
-        self.assertTrue((self.repo / ".git" / "front-wiki" / "reviews.jsonl").is_file())
+        self.assertTrue((self.repo / ".git" / "fw" / "reviews.jsonl").is_file())
         self.assertEqual(self.hook("hook_review.py", push), "")
         self.assertEqual(self.git("status", "--porcelain"), "")
 
@@ -188,7 +211,7 @@ class CopyDigestTest(unittest.TestCase):
         self.git("add", "-A")
         self.git("commit", "-qm", "first")
         self.git("push", "-q", "-u", "origin", "main")
-        self.records = self.repo / ".git" / "front-wiki"
+        self.records = self.repo / ".git" / "fw"
 
     def git(self, *args, cwd=None):
         return subprocess.run(["git", "-C", str(cwd or self.repo)] + list(args), check=True, capture_output=True, text=True).stdout

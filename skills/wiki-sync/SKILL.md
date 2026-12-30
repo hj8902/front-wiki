@@ -39,7 +39,7 @@ exit 2는 "상태 줄을 읽어라"는 뜻이다. 원인은 셋이다:
 python3 -I scripts/sync.py
 ```
 
-대상: `~/.claude/CLAUDE.md`의 `<!-- front-wiki:start -->` … `<!-- front-wiki:end -->` 블록(`always` wiki 페이지 + `pre_read` 프로젝트 페이지 + 안내 줄 `<!-- fw:wiki-index -->`: 질문이 생기면 `scripts/ask.py`를 먼저 돌리라는 한 줄. 목차 전체를 읽게 하지 않는 이유는 목차가 쪽 수에 비례해 커지는 반면 ask.py 답은 늘 5줄이기 때문이다), `~/.claude/rules/fw-<slug>.md`(`scope.paths` 있는 wiki 페이지), 그리고 **승인된 wiki 페이지 전부**가 `~/.claude/wiki/<type>/<slug>.md`(frontmatter 유지, 아래에 generated 마커)로, 주제별 목차가 `~/.claude/wiki/index.md`로 나간다. `~/.claude/wiki/` 아래에서 더는 승인 페이지가 아닌 파일은 `deleted`(손으로 고쳐졌으면 `blocked`). 처음 돌리면 `created`가 80개 가까이 나오는 것이 정상이다.
+대상: `~/.claude/CLAUDE.md`의 `<!-- fw-block:start -->` … `<!-- fw-block:end -->` 블록(`always` wiki 페이지 + `pre_read` 프로젝트 페이지 + 안내 줄 `<!-- fw:wiki-index -->`: 질문이 생기면 `scripts/ask.py`를 먼저 돌리라는 한 줄. 목차 전체를 읽게 하지 않는 이유는 목차가 쪽 수에 비례해 커지는 반면 ask.py 답은 늘 5줄이기 때문이다), `~/.claude/rules/fw-<slug>.md`(`scope.paths` 있는 wiki 페이지), 그리고 **승인된 wiki 페이지 전부**가 `~/.claude/wiki/<type>/<slug>.md`(frontmatter 유지, 아래에 generated 마커)로, 주제별 목차가 `~/.claude/wiki/index.md`로 나간다. `~/.claude/wiki/` 아래에서 더는 승인 페이지가 아닌 파일은 `deleted`(손으로 고쳐졌으면 `blocked`). 처음 돌리면 `created`가 80개 가까이 나오는 것이 정상이다.
 결과 줄과 diff를 **그대로** 사용자에게 보여준다. `limit:`/`error:`가 있으면 내용을 설명하고 멈춘다 (어느 페이지의 `always`/본문을 줄일지 사용자와 정한다).
 
 ## 2. 확인

@@ -94,10 +94,10 @@ class HookTest(unittest.TestCase):
         self.assertNotIn("port-5000", hook_prompt.context_for(q, "other", self.repo))
 
     def test_key_for_uses_env_override_deploy_root_then_repo_resolution(self):
-        with mock.patch.dict(os.environ, {"FRONT_WIKI_KEY": "acme-notes"}):
+        with mock.patch.dict(os.environ, {"FW_KEY": "acme-notes"}):
             self.assertEqual(hook_prompt.key_for("/nowhere", self.repo), "acme-notes")
         with mock.patch.dict(os.environ, {}, clear=False):
-            os.environ.pop("FRONT_WIKI_KEY", None)
+            os.environ.pop("FW_KEY", None)
             self.assertEqual(hook_prompt.key_for("/nowhere", self.repo), "")
             root = self.repo / "deploy" / "apps" / "x"
             root.mkdir(parents=True)
@@ -114,7 +114,7 @@ class HookTest(unittest.TestCase):
         (front / "apps" / "shop" / ".claude").mkdir()
         (front / "apps" / "shop" / ".claude" / "fw-project.json").write_text('{"key": "acme-shop"}', encoding="utf-8")
         with mock.patch.dict(os.environ, {}, clear=False):
-            os.environ.pop("FRONT_WIKI_KEY", None)
+            os.environ.pop("FW_KEY", None)
             self.assertEqual(hook_prompt.key_for(str(front / "apps" / "shop" / "src"), self.repo), "")  # no project dir yet
             (self.repo / "projects" / "acme-shop").mkdir(parents=True)
             self.assertEqual(hook_prompt.key_for(str(front / "apps" / "shop" / "src"), self.repo), "acme-shop")
@@ -123,7 +123,7 @@ class HookTest(unittest.TestCase):
 
     def test_main_prints_hook_json_or_nothing_and_never_fails(self):
         with mock.patch.object(hook_prompt, "REPO_DIR", self.repo), \
-                mock.patch.dict(os.environ, {"FRONT_WIKI_KEY": "shop"}):
+                mock.patch.dict(os.environ, {"FW_KEY": "shop"}):
             for prompt, expect in (("커밋은 언제 해도 되나? 작업 끝났는데 커밋해도 돼?", True), ("xyzzy", False)):
                 out = io.StringIO()
                 with mock.patch("sys.stdin", io.StringIO(json.dumps({"prompt": prompt, "cwd": "/x"}))), \
@@ -140,7 +140,7 @@ class HookTest(unittest.TestCase):
                                      ALWAYS)
             out = io.StringIO()
             with mock.patch("sys.stdin", io.StringIO(json.dumps({"prompt": "xyzzy", "cwd": "/x"}))), \
-                    mock.patch.dict(os.environ, {"FRONT_WIKI_LANG_HOOK": "off", "FRONT_WIKI_REPORT_HOOK": "off"}), redirect_stdout(out):
+                    mock.patch.dict(os.environ, {"FW_LANG_HOOK": "off", "FW_REPORT_HOOK": "off"}), redirect_stdout(out):
                 self.assertEqual(hook_prompt.main(), 0)
             self.assertEqual(out.getvalue(), "")
             out = io.StringIO()
@@ -235,7 +235,7 @@ class PersonaLineTest(unittest.TestCase):
         self.assertTrue(first.startswith(hook_prompt.LANGUAGE))
         self.assertIn("persona/persona.md", first)
         self.assertEqual(run("m-1"), ALWAYS)
-        self.assertEqual(run("m-2", {"FRONT_WIKI_PERSONA_HOOK": "off"}), ALWAYS)
+        self.assertEqual(run("m-2", {"FW_PERSONA_HOOK": "off"}), ALWAYS)
 
 
 class ResearchLineTest(unittest.TestCase):
@@ -272,7 +272,7 @@ class ResearchLineTest(unittest.TestCase):
                 self.assertEqual(hook_prompt.main(), 0)
             return out.getvalue()
         self.assertIn("start_session", run({}))
-        self.assertNotIn("start_session", run({"FRONT_WIKI_RESEARCH_HOOK": "off"}))
+        self.assertNotIn("start_session", run({"FW_RESEARCH_HOOK": "off"}))
 
 
 if __name__ == "__main__":

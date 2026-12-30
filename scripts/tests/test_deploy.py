@@ -270,7 +270,7 @@ class RulesFileTest(unittest.TestCase):
         content = rules_file_content("o", meta, "x\n")
         # frontmatter must be the very first line: Claude Code ignores `paths:` otherwise
         self.assertTrue(content.startswith("---\npaths:\n  - \"a/**\"\n  - \"b/*.ts\"\ntype: rule\n"))
-        self.assertIn("\n---\n<!-- generated from front-wiki/o -->\n\nx\n", content)
+        self.assertIn("\n---\n<!-- generated from o -->\n\nx\n", content)
 
     def test_rules_file_content_quotes_glob_paths(self):
         meta = {"scope": {"paths": ["**/*.ts", "{src,lib}/**/*.tsx"]}}
@@ -292,7 +292,7 @@ class RulesFileTest(unittest.TestCase):
         self.assertTrue(content.startswith("---\n"))
         meta_out, body_out = frontmatter.parse(content)
         self.assertEqual(meta_out, dict(paths=["src/**/*.ts"], **meta))
-        self.assertTrue(body_out.startswith("<!-- generated from front-wiki/rules/foo.md -->\n"))
+        self.assertTrue(body_out.startswith("<!-- generated from rules/foo.md -->\n"))
         self.assertEqual(deployed_page(content), (meta_out, ok_body))  # marker stripped, limit unaffected
         with tempfile.TemporaryDirectory() as tmp:
             rules = Path(tmp) / "rules"

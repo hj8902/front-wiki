@@ -159,7 +159,7 @@ class CliTest(unittest.TestCase):
     def test_broken_input_and_off_switch_are_silent(self):
         self.assertEqual(self._run("not json"), (0, ""))
         payload = json.dumps({"hook_event_name": "Stop", "last_assistant_message": "This is plain English text."})
-        self.assertEqual(self._run(payload, {"FRONT_WIKI_LANG_HOOK": "off"}), (0, ""))
+        self.assertEqual(self._run(payload, {"FW_LANG_HOOK": "off"}), (0, ""))
 
 
 if __name__ == "__main__":

@@ -16,17 +16,19 @@ Under the app folder:
     .claude/settings.json                    our hooks added; everything else in it is kept
 
 `.claude/docs/fw/` belongs to the release: a file there that is not in the plan is deleted.
+No copied file names this repository: the people who read the copy cannot open it.
 """
 from __future__ import annotations
 
 import fnmatch
 import json
+import re
 import subprocess
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Dict, List, Optional
 
-from fwlib import copied, deploy, frontmatter, summary, sync
+from fwlib import copied, deploy, docs, frontmatter, summary, sync
 
 SCRIPTS = ("ask.py", "plugins.py", "hook_prompt.py", "hook_language.py", "hook_guard.py", "hook_push.py",
            "hook_review.py", "hook_report.py",
@@ -154,6 +156,25 @@ def plan(repo_dir: Path, app: Path, version: Dict[str, str]) -> Dict[str, str]:
     return files
 
 
+def relabeled(app: Path) -> Dict[str, str]:
+    """{path below the app folder: content} of the deployed pages whose generated lines (block marks, the
+    rules' origin, the index's preamble) are written in an earlier form. What they say stays as it is."""
+    files = {}
+    for path in sorted((app / ".claude" / "rules").glob(deploy.RULES_PREFIX + "*.md")):
+        text = path.read_text(encoding="utf-8")
+        files[path] = re.sub(r"^<!-- generated from [a-z]+-wiki/(?=projects/\S+ -->$)", "<!-- generated from ", text,
+                             count=1, flags=re.M)
+    index = docs.doc_index_path(app)
+    if index.is_file():
+        files[index] = re.sub(r"^[a-z]+-wiki가 배포한 (?=이 앱의 사실)", "", index.read_text(encoding="utf-8"), count=1, flags=re.M)
+    told = deploy.resolve_instruction_file(app)
+    if told.is_file() and app in told.parents and deploy.has_block(told.read_text(encoding="utf-8")):
+        lines = deploy.block_lines(told)
+        files[told] = deploy.update_block(told, lines, len(lines))
+    return {path.relative_to(app).as_posix(): text for path, text in files.items()
+            if text != path.read_text(encoding="utf-8") and path.name != deploy.COMMON_RULES}
+
+
 def version_at(app: Path) -> str:
     try:
         return str(json.loads((Path(app) / copied.PLACE / copied.MARK).read_text(encoding="utf-8")).get("commit") or "")
@@ -163,7 +184,7 @@ def version_at(app: Path) -> str:
 
 def release(repo_dir: Path, app: Path, version: Dict[str, str], apply: bool) -> List[Change]:
     app = Path(app)
-    files = plan(repo_dir, app, version)
+    files = dict(relabeled(app), **plan(repo_dir, app, version))
     changes = []
     for rel, text in sorted(files.items()):
         path = app / rel

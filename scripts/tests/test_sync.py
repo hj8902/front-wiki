@@ -105,7 +105,7 @@ class GlobalTest(Base):
         rules = self.claude / "rules" / "fw-b-rule.md"
         text = rules.read_text(encoding="utf-8")
         self.assertTrue(text.startswith("---\npaths:\n  - \"src/**/*.ts\"\n"))
-        self.assertIn("---\n<!-- generated from front-wiki/wiki/judgment/b-rule.md -->\n", text)
+        self.assertIn("---\n<!-- generated from wiki/judgment/b-rule.md -->\n", text)
         meta, body = frontmatter.parse(text)
         self.assertEqual(meta["paths"], ["src/**/*.ts"])
         self.assertEqual(meta["scope"]["paths"], ["src/**/*.ts"])
@@ -171,7 +171,7 @@ class GlobalTest(Base):
         os.replace(str(path), str(nested))
         self._global()
         text = (self.claude / "rules" / "fw-deep.md").read_text(encoding="utf-8")
-        self.assertIn("---\n<!-- generated from front-wiki/wiki/judgment/sub/deep.md -->\n", text)
+        self.assertIn("---\n<!-- generated from wiki/judgment/sub/deep.md -->\n", text)
         self.assertIn("깊은 줄 <!-- fw:deep -->", self._claude_md())
 
     def test_global_refuses_duplicate_slugs(self):
@@ -355,7 +355,7 @@ class ProjectTest(Base):
 
     def test_deprecated_in_repo_rules_file_is_retracted(self):
         rules = self._deployed_rules("p")
-        rules.write_text("<!-- generated from front-wiki/projects/shop/p.md -->\n"
+        rules.write_text("<!-- generated from projects/shop/p.md -->\n"
                          "---\nstatus: deprecated\npaths: x\n---\n규칙\n", encoding="utf-8")
         results = self._project()
         self.assertIn("deleted", [r.status for r in results])
@@ -557,7 +557,7 @@ class WikiOutTest(Base):
         text = self._out("judgment", "a.md").read_text(encoding="utf-8")
         meta, body = deploy.deployed_page(text)
         self.assertEqual((meta["topic"], meta["scope"]["paths"], body), ("리뷰", ["src/**"], BODY))
-        self.assertIn("---\n<!-- generated from front-wiki/wiki/judgment/a.md -->\n\n# 제목\n", text)
+        self.assertIn("---\n<!-- generated from wiki/judgment/a.md -->\n\n# 제목\n", text)
         self.assertTrue(self._out("design", "b.md").exists())
         self.assertFalse(self._out("judgment", "skip.md").exists())
         index = self._out("index.md").read_text(encoding="utf-8")
@@ -654,7 +654,7 @@ class ProjectRefreshTest(Base):
         text = rules.read_text(encoding="utf-8")
         self.assertTrue(text.startswith("---\npaths:\n  - \"src/**\"\n"))
         self.assertIn("topic: 예약", text)
-        self.assertIn("<!-- generated from front-wiki/projects/shop/r.md -->\n\n## 요지\n규칙.\n", text)
+        self.assertIn("<!-- generated from projects/shop/r.md -->\n\n## 요지\n규칙.\n", text)
         rules.write_text(text + "손댐\n", encoding="utf-8")
         self.assertEqual([r.status for r in self._project() if r.path == os.path.realpath(str(rules))],
                          ["blocked"])

@@ -20,7 +20,7 @@ and words with digits do not count) and more than RATIO times as many of them as
 Hangul. So a reply that is only a command, a path or an identifier passes, a Korean sentence
 with a few English terms passes, and an English answer that merely quotes some Korean does
 not. (Until 2026-11-24 one Hangul letter anywhere let the whole text through.)
-`FRONT_WIKI_LANG_HOOK=off` turns both checks off. Anything unexpected exits 0 without output:
+`FW_LANG_HOOK=off` turns both checks off. Anything unexpected exits 0 without output:
 a broken hook must never block a session. Standard library only.
 """
 from __future__ import annotations
@@ -206,7 +206,7 @@ def decide(event: dict) -> Optional[dict]:
 
 
 def main() -> int:
-    if os.environ.get("FRONT_WIKI_LANG_HOOK", "").lower() == "off":
+    if os.environ.get("FW_LANG_HOOK", "").lower() == "off":
         return 0
     try:
         event = json.load(sys.stdin)

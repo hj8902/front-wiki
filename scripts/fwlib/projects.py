@@ -1,7 +1,7 @@
 """Per-project values the hooks check, read from the project's own repository.
 
 A project keeps one file in its app folder, `<app>/.claude/fw-project.json` (the repository root for
-a single-app repository). front-wiki holds the checks; the values live there, so this repository
+a single-app repository). The wiki repository holds the checks; the values live there, so this repository
 names no organization, repository or channel.
 
     {

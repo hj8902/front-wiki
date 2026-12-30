@@ -34,7 +34,7 @@ DOC_TYPES = ("fact", "rule", "incident")  # == candidates.LAYER_TYPES["projects"
 DEPRECATED_DIR = "deprecated"
 DOC_INDEX_PREAMBLE = (
     "# AI 컨텍스트 문서 목차\n\n"
-    "front-wiki가 배포한 이 앱의 사실·규칙·사건. 설계·판단·질문 전에 주제 섹션을 훑고 해당 쪽을 연다.")
+    "이 앱의 사실·규칙·사건. 설계·판단·질문 전에 주제 섹션을 훑고 해당 쪽을 연다.")
 _ENTRY_RE = re.compile(r"^- \[\[(?:([^\]/]+)/)?([^\]/]+)\]\] — (.*) \(([^ ()·]+) · ([^()]*)\)$")
 _OLD_FLAT_RE = re.compile(r"^\| \[\[([^\]|/]+)\]\] \| ([^|]+?) \| ([^|]*?) \| (.*?) \|$")
 _OLD_DOC_RE = re.compile(r"^\| \[\[([^\]|/]+)/([^\]|/]+)\]\] \| ([^|]*?) \| (.*?) \| [^|]*\|$")

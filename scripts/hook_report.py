@@ -29,7 +29,7 @@ diagram was the right form, whether a paragraph puts its reason first.
 A `Stop` check sends an answer back once; the second answer is not checked. The first answer stays on screen, so every `Stop` reason asks only for what is missing or
 wrong, never for the whole answer again (2026-12-30: the user read the same report twice).
 `hook_prompt.py` states the report format before the answer is written, so this is the fallback.
-The hook never fails a session: any error lets the call through. `FRONT_WIKI_REPORT_HOOK=off`
+The hook never fails a session: any error lets the call through. `FW_REPORT_HOOK=off`
 turns it off.
 """
 import json
@@ -208,7 +208,7 @@ def decide(event: dict) -> Optional[dict]:
 
 
 def main() -> int:
-    if os.environ.get("FRONT_WIKI_REPORT_HOOK", "").lower() == "off":
+    if os.environ.get("FW_REPORT_HOOK", "").lower() == "off":
         return 0
     try:
         event = json.load(sys.stdin)

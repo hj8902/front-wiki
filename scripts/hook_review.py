@@ -10,7 +10,7 @@ Whether a push is reviewed is told by file content, never by what the session sa
    SubagentStop) with a conclusion line, the content of every file that differs from the
    remote is fingerprinted: files of unpushed commits plus uncommitted and untracked files, as
    they are in the worktree at that moment, the reviewer's own fixes included. One line per
-   review goes to `reviews.jsonl` in `_local/` (in a project's copy: `.git/front-wiki/`). The worktree is the path on the brief's
+   review goes to `reviews.jsonl` in `_local/` (in a project's copy: `.git/fw/`). The worktree is the path on the brief's
    "워크트리"/"레포 루트" line, else another path in the brief, else the session's directory.
 2. On `git push` from a Claude session, every file changed by commits that no `origin` branch
    has must match the fingerprint of the newest review that saw that same content. A merge
@@ -24,7 +24,7 @@ this hook cannot work out. `git commit … && git push` is judged by the worktre
 Guarded: a repository with a project whose `.claude/fw-project.json` sets `review_before_push`
 (`fwlib/projects.py`); this file names no repository. In a repository with several apps, only that
 project's work: a branch of its `work_branch` form, or files in its folder. Let through: every other
-repository; another app's work; commits already on the remote; front-wiki's deployed pages and persona (still asked about on a branch that is no ticket's), not the scripts copied with them (`_PAGES`); dry runs, deletions, tags.
+repository; another app's work; commits already on the remote; the wiki repository's deployed pages and persona (still asked about on a branch that is no ticket's), not the scripts copied with them (`_PAGES`); dry runs, deletions, tags.
 Whitespace is ignored, so a formatter in the commit hook does not ask for another review.
 A change of comments alone in a script file (`_SCRIPT`) a review has seen passes too (2026-12-21:
 a wrong comment is acceptable when the code is right, and such a review took 10 to 45 minutes).
@@ -47,7 +47,7 @@ conclusion line, so it fell back to full ones):
 
 Limits: what the reviewer actually reads is not seen, only what the brief names; edits another session makes while the reviewer runs are taken as reviewed; pushes made
 inside a script are not seen; pushes the user types in a terminal are not judged.
-`FRONT_WIKI_REVIEW_HOOK=off` turns the hook off. When the hook itself breaks the call goes
+`FW_REVIEW_HOOK=off` turns the hook off. When the hook itself breaks the call goes
 through and the user sees a warning. Standard library only.
 """
 from __future__ import annotations
@@ -555,7 +555,7 @@ def decide(event: dict, store: str = STORE) -> Optional[dict]:
 
 
 def main() -> int:
-    if os.environ.get("FRONT_WIKI_REVIEW_HOOK", "").lower() == "off":
+    if os.environ.get("FW_REVIEW_HOOK", "").lower() == "off":
         return 0
     try:
         event = json.load(sys.stdin)

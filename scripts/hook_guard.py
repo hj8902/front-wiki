@@ -32,9 +32,9 @@ Bash
 Edit / Write / NotebookEdit
 - generated files: the project's `generated` patterns, or `src/api-generated/<server>/types/` when
   it names none. They come from the generator
-- copies front-wiki deploys (`docs/ai-context/`, `.claude/rules/fw-*.md`, `.claude/docs/fw/` and beside it
+- copies the wiki deploys (`docs/ai-context/`, `.claude/rules/fw-*.md`, `.claude/docs/fw/` and beside it
   `.claude/agents/code-reviewer.md` and `.claude/skills/context-*/SKILL.md`, `~/.claude/wiki/`). A page is changed through `scripts/candidates.py`; `.claude/docs/fw/` and the files
-  beside it are front-wiki's own files, copied again by its `scripts/release.py`
+  beside it are the wiki repository's own files, copied again by its `scripts/release.py`
 
 Starting a session (`mcp__ccd_session__start_session` with a brief)
 - a brief that names a project's `work_skill` (`/<skill>`) but whose `cwd` is not in that
@@ -51,7 +51,7 @@ Slack (`…slack_send_message`, `…slack_schedule_message`)
 
 The text of a commit message / PR body and heredoc bodies are not looked at, so writing
 "--no-verify" in a message is fine. A PR title is read only for its form. Shell edits of the guarded paths (`sed -i`, `>`)
-are not caught. `FRONT_WIKI_GUARD_HOOK=off` turns the hook off. Anything unexpected exits 0
+are not caught. `FW_GUARD_HOOK=off` turns the hook off. Anything unexpected exits 0
 without output: a broken hook must never block a session. Standard library only.
 """
 from __future__ import annotations
@@ -105,7 +105,7 @@ _BRANCH_READS = re.compile(r"^(?:-[a-zA-Z]*[dDmMcCarluv][a-zA-Z]*|--(?:list|dele
                            r"set-upstream-to|unset-upstream|edit-description|verbose|column).*)$")
 _GENERATED = r"/src/api-generated/[^/]+/types/"  # for a project that names no `generated`
 _DEPLOYED = re.compile(r"/docs/ai-context/|/\.claude/rules/fw-[^/]+\.md$|/\.claude/wiki/|/\.claude/docs/fw/")
-# of those, the pages of the app itself: a copy writes them on approval (`fw-common.md` is front-wiki's)
+# of those, the pages of the app itself: a copy writes them on approval (`fw-common.md` is the wiki repository's)
 _PAGE = re.compile(r"/docs/ai-context/|/\.claude/rules/fw-(?!common\.md$)[^/]+\.md$")
 # copied next to `.claude/docs/fw/` by scripts/release.py; the same names without that folder are not copies
 _COPIED = re.compile(r"^(.*/\.claude)/(?:agents/code-reviewer\.md|skills/context-(?:review|digest)/SKILL\.md)$")
@@ -138,9 +138,9 @@ R_SLACK = ("이 채널(%s)에는 외부 사람이 있어 올리지 않는다. �
 _PERSONA = "persona/persona.md"
 R_GENERATED = ("생성된 파일(`%s`)은 손으로 고치지 않는다. "
                "생성기를 다시 돌린다. 스펙에 없는 값이면 BE에 확인한다.")
-R_DEPLOYED = ("front-wiki 배포본은 손으로 고치지 않는다 (해시로 추적해 다음 sync가 막힌다). "
-              "front-wiki에서 본문(_local/bodies/<id>.md)을 고쳐 scripts/candidates.py approve로 다시 내보낸다. "
-              "`.claude/docs/fw/`는 front-wiki의 파일을 고친 뒤 scripts/release.py로 다시 복사한다.")
+R_DEPLOYED = ("위키 배포본은 손으로 고치지 않는다 (해시로 추적해 다음 sync가 막힌다). "
+              "위키 저장소에서 본문(_local/bodies/<id>.md)을 고쳐 scripts/candidates.py approve로 다시 내보낸다. "
+              "`.claude/docs/fw/`는 위키 저장소의 파일을 고친 뒤 scripts/release.py로 다시 복사한다.")
 R_DEPLOYED_COPY = ("이 파일은 위키 관리자가 한곳에서 고쳐 내려보내는 사본이라 여기서 고치지 않는다. 여기서 고치면 "
                    "다음 배포 때 되돌아간다. 바꿀 내용이 있으면 고치지 말고 사용자에게 알려 관리자에게 전하게 한다.")
 R_PAGE_COPY = ("이 앱의 지식 문서는 손으로 고치지 않는다 (해시로 추적해 다음 승인이 막힌다). `/context-digest`로 본문을 "
@@ -519,7 +519,7 @@ def decide(event: dict) -> Optional[dict]:
 
 
 def main() -> int:
-    if os.environ.get("FRONT_WIKI_GUARD_HOOK", "").lower() == "off":
+    if os.environ.get("FW_GUARD_HOOK", "").lower() == "off":
         return 0
     try:
         event = json.load(sys.stdin)

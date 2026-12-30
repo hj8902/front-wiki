@@ -586,7 +586,7 @@ class ApproveTest(Base):
         rules = self.root / ".claude" / "rules" / "fw-observation-is-not-cause.md"
         text = rules.read_text(encoding="utf-8")
         self.assertTrue(text.startswith("---\npaths:\n"))  # frontmatter first, marker below it
-        self.assertIn("---\n<!-- generated from front-wiki/projects/shop/observation-is-not-cause.md -->\n\n"
+        self.assertIn("---\n<!-- generated from projects/shop/observation-is-not-cause.md -->\n\n"
                       "전문: docs/ai-context/rule/observation-is-not-cause.md\n\n## 요지\n", text)
         self.assertIn("## 적용", text)
         self.assertNotIn("## 왜", text)

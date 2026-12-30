@@ -176,7 +176,7 @@ def targets(repo_dir: Path, projects_dir: Optional[Path] = None,
     out = []
     local_dir = Path(local_dir) if local_dir else copied.state_dir(repo_dir)
     owner = candidates.is_owner(local_dir)
-    wiki = _target("front-wiki", repo_dir, list(WIKI_DIRS)) if owner else None
+    wiki = _target(repo_dir.resolve().name, repo_dir, list(WIKI_DIRS)) if owner else None
     if wiki:
         out.append(wiki)
     projects_dir = Path(projects_dir) if projects_dir else copied.projects_dir(repo_dir)

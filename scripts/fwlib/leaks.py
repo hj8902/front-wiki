@@ -4,7 +4,7 @@ Three users:
 
     mask(text)      session text on its way into `_local/raw/` (`rawout.py`). The raw files stay on
                     this machine, but pages are written from them, so a token is cut out at the door
-    find(text, ..)  text on its way into a commit of the public front-wiki repository (its `scripts/leaks.py`,
+    find(text, ..)  text on its way into a commit of the public wiki repository (its `scripts/leaks.py`,
                     run by `githooks/pre-commit` and `githooks/commit-msg`)
 
     find_personal(text)   a project page about to be written into its company repository
