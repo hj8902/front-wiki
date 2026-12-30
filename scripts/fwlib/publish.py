@@ -33,7 +33,7 @@ import os
 import re
 import subprocess
 from pathlib import Path
-from typing import Dict, List, Optional
+from typing import Dict, List, Optional, Sequence
 
 from fwlib import candidates, copied, frontmatter, incoming, projects
 
@@ -145,14 +145,15 @@ def skill_issue(top: Path, rel: str, skill: str, ref: str, skills_dir: Path) -> 
     return "작업 스킬 %s이 %s와 다름(%d줄)" % (skill, ref, differ)
 
 
-def _target(name: str, top: Path, paths: List[str], owner: bool = True) -> Optional[dict]:
+def _target(name: str, top: Path, paths: List[str], owner: bool = True, since: Sequence[str] = ()) -> Optional[dict]:
+    """`since`: the branch's newest merged PR as the last pull saw it (`incoming.last_landed`)."""
     dirty = _git(top, "status", "--porcelain", "--", *paths)
     if dirty is None:
         return None  # not a git checkout: nothing to publish from here
     ahead = _git(top, "rev-list", "--count", "HEAD", "--not", "--remotes", "--", *paths)
     waiting = int((ahead or "0").strip() or 0)
     base = _default_ref(top) if waiting else ""
-    if base and incoming.landed(top, base, paths):
+    if base and incoming.landed(top, base, paths, since):
         waiting = 0  # merged by squash and its branch deleted: the commits are nowhere, their content is on main
     branch = (_git(top, "branch", "--show-current") or "").strip()
     remote = (_git(top, "remote", "get-url", "origin") or "").strip()
@@ -196,7 +197,8 @@ def targets(repo_dir: Path, projects_dir: Optional[Path] = None,
         # `git add` stages nothing at all when one of its paths is neither there nor tracked.
         paths = [p for p in paths if (Path(top) / p).exists() or _git(Path(top), "ls-files", "--", p)]
         # Off the owner's machine the long-lived branch is never pushed, and the next digest brings it up to main.
-        found = _target(index.parent.name, Path(top), paths, owner)
+        found = _target(index.parent.name, Path(top), paths, owner,
+                        incoming.load_landed(local_dir).get(index.parent.name, ()))
         if found:
             try:
                 skill = projects.load(deploy / projects.CONFIG).work_skill

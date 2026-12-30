@@ -10,6 +10,7 @@ import time
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
+from unittest import mock
 
 import candidates as cand_cli
 import connect
@@ -129,19 +130,29 @@ class TwoMachines(unittest.TestCase):
         git(self.admin, "add", ".")
         git(self.admin, "commit", "-q", "-m", "init")
         git(self.admin, "push", "-q", "origin", "main")
+        self.prs = []  # what GitHub knows: (last commit of the PR, the commit it became)
+        asked = mock.patch.object(incoming, "merged_prs", lambda _top: list(self.prs))
+        asked.start()
+        self.addCleanup(asked.stop)
         self.a = Machine(self.tmp, "a", self.remote, owner=True)
         self.b = Machine(self.tmp, "b", self.remote)
         for machine in (self.a, self.b):
             code, out = machine.connect()
             self.assertEqual(code, 0, out)
 
-    def merge(self, branch, squash=True):
-        """A person merges the PR of `branch` into main."""
+    def merge(self, branch, squash=True, solve=False):
+        """A person merges the PR of `branch` into main (`solve`: after solving its conflict on the branch)."""
         git(self.admin, "fetch", "-q", "origin")
+        if solve:
+            git(self.admin, "checkout", "-q", "-B", branch, "origin/" + branch)
+            git(self.admin, "merge", "-q", "-X", "ours", "-m", "solved", "origin/main")
+            git(self.admin, "push", "-q", "origin", branch)
+            git(self.admin, "checkout", "-q", "main")
         git(self.admin, "merge", "-q", *(["--squash"] if squash else ["--no-ff", "-m", "m"]), "origin/" + branch)
         if squash:
             git(self.admin, "commit", "-q", "-m", branch)
         git(self.admin, "push", "-q", "origin", "main")
+        self.prs.append((git(self.admin, "rev-parse", "origin/" + branch), git(self.admin, "rev-parse", "HEAD")))
 
     def shared(self, slug="base", text="처음 내용."):
         """A page both machines know and main has."""
@@ -289,6 +300,72 @@ class TwoMachines(unittest.TestCase):
         self.assertEqual(mine.read_text(encoding="utf-8"), "\n".join(ours))
         self.assertEqual(git(self.a.tree, "status", "--porcelain"), "")
         self.assertEqual(git(self.a.tree, "diff", "origin/main", "--", APP), "")
+
+    def commit_text(self, text, name="note.txt"):
+        path = self.a.doc("base").parent / name
+        path.write_text(text, encoding="utf-8")
+        git(self.a.tree, "add", "-A", APP)
+        git(self.a.tree, "commit", "-q", "-m", text)
+        return path
+
+    def left(self):
+        found = publish.targets(self.a.wiki.parent, self.a.projects, local_dir=self.a.local)
+        return next(t["unpushed"] for t in found if t["name"] == "acme-shop")
+
+    def test_a_change_undone_inside_one_pr_does_not_hold_the_branch(self):
+        self.shared()
+        self.edit_main(lambda docs: (docs / "fact" / "note.txt").write_text("3", encoding="utf-8"))
+        self.a.pull()
+        self.commit_text("5")
+        note = self.commit_text("3")
+        self.commit_text("1", "other.txt")
+        git(self.a.tree, "push", "-q", "origin", "HEAD:refs/heads/t-one")
+        self.merge("t-one")
+        self.edit_main(lambda docs: (docs / "fact" / "note.txt").write_text("9", encoding="utf-8"))
+        self.assertEqual(self.a.pull()[0], 0)
+        self.assertEqual(note.read_text(encoding="utf-8"), "9")
+        self.assertEqual(git(self.a.tree, "rev-list", "--count", "HEAD..origin/main"), "0")
+        self.assertEqual(git(self.a.tree, "status", "--porcelain"), "")
+        self.assertEqual(self.left(), 0)
+
+    def test_a_change_put_back_after_two_prs_is_kept(self):
+        self.shared()
+        for text in "57":
+            self.commit_text(text)
+            git(self.a.tree, "push", "-q", "-f", "origin", "HEAD:refs/heads/t-" + text)
+            self.merge("t-" + text, solve=text == "7")
+        note = self.commit_text("5")
+        for _ in range(2):
+            self.assertEqual(self.a.pull()[0], 0)
+            self.assertEqual(note.read_text(encoding="utf-8"), "5")
+        self.assertGreater(self.left(), 0)
+        git(self.a.tree, "push", "-q", "-f", "origin", "HEAD:refs/heads/t-back")
+
+    def test_a_change_undone_by_somebody_after_two_prs_is_followed(self):
+        self.shared()
+        for text in "57":
+            note = self.commit_text(text)
+            git(self.a.tree, "push", "-q", "-f", "origin", "HEAD:refs/heads/t-" + text)
+            self.merge("t-" + text, solve=text == "7")
+        self.edit_main(lambda docs: (docs / "fact" / "note.txt").write_text("5", encoding="utf-8"))
+        self.assertEqual(self.a.pull()[0], 0)
+        self.assertEqual(note.read_text(encoding="utf-8"), "5")
+        self.assertEqual(self.left(), 0)
+
+    def test_no_answer_from_github_stops_the_pull_and_writes_nothing(self):
+        self.shared()
+        note = self.commit_text("5")
+        self.edit_main(lambda docs: (docs / "fact" / "base.md").write_text("main", encoding="utf-8"))
+        head, synced = git(self.a.tree, "rev-parse", "HEAD"), (self.a.local / "synced.json").read_text()
+
+        def silent(_top):
+            raise incoming.GitError("gh auth login")
+        with mock.patch.object(incoming, "merged_prs", silent):
+            code, out = self.a.pull()
+        self.assertEqual(code, 2)
+        self.assertIn("gh auth login", out)
+        self.assertEqual((git(self.a.tree, "rev-parse", "HEAD"), (self.a.local / "synced.json").read_text()), (head, synced))
+        self.assertEqual(note.read_text(encoding="utf-8"), "5")
 
     def test_a_file_in_the_way_does_not_stop_the_pull(self):
         self.shared()
@@ -483,6 +560,30 @@ class TwoMachines(unittest.TestCase):
         self.assertEqual(code, 0, out)
         self.assertIn("skipped bad", out)
         self.assertIn("둘째", self.b.doc("base").read_text(encoding="utf-8"))
+
+
+class AskGithubTest(unittest.TestCase):
+    def ask(self, remote, **answer):
+        done = subprocess.CompletedProcess([], answer.pop("code", 0), answer.pop("out", "[]"), answer.pop("err", ""))
+        with mock.patch.object(incoming.projects, "remote_of", return_value=remote), \
+                mock.patch.object(incoming.subprocess, "run", return_value=done, **answer) as run:
+            return incoming.merged_prs(Path("/x")), run
+
+    def test_reads_the_merged_prs(self):
+        found, run = self.ask("github.example.com/acme/front", out=json.dumps(
+            [{"headRefOid": "a", "mergeCommit": {"oid": "b"}}, {"headRefOid": "c", "mergeCommit": None}]))
+        self.assertEqual(found, [("a", "b"), ("c", "")])
+        self.assertIn("github.example.com/acme/front", run.call_args[0][0])
+
+    def test_a_folder_remote_is_not_asked(self):
+        found, run = self.ask("/tmp/company")
+        self.assertEqual(found, [])
+        run.assert_not_called()
+
+    def test_a_failure_says_how_to_log_in(self):
+        for answer in ({"code": 4, "err": "expired"}, {"out": "?"}, {"side_effect": OSError("no gh")}):
+            with self.assertRaisesRegex(incoming.GitError, "gh auth login --hostname github.example.com"):
+                self.ask("github.example.com/acme/front", **answer)
 
 
 if __name__ == "__main__":

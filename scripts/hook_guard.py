@@ -4,8 +4,8 @@ Reads the hook JSON on stdin (`tool_name`, `tool_input`, `cwd`). This file holds
 values a check compares against come from the project's own `.claude/fw-project.json`
 (`fwlib/projects.py`), so no repository, branch form or channel is named here. A field the
 project leaves out switches its check off (`generated` falls back to a common pattern). In a
-repository with several apps the PR checks judge only the branches of the app's own work
-(`work_branch`), and generated files only in its folder.
+repository with several apps the PR checks judge the branches of the app's own work
+(`work_branch`) and a PR whose branch the command does not tell, and generated files only in its folder.
 
 The projects a call is about (`targets`): the project of `cwd`, of every folder the command
 names (`cd <dir>`, `git -C <dir>`, a path that starts with `/` or `~`), and every project whose
@@ -82,8 +82,7 @@ _HUSKY_OFF = re.compile(r"\bHUSKY(?:_SKIP_HOOKS)?=(?:0|1|false|true)\b")
 _PR_CREATE = re.compile(r"\bgh\s+pr\s+create\b([^|;&]*)")
 _BASE = re.compile(r"(?:--base|-B)[=\s]+[\"']?([^\s\"']+)")
 _HEAD = re.compile(r"\s(?:--head|-H)[=\s]+[\"']?([^\s\"';&|]+)")
-_PR_NAMED = re.compile(r"\bpr\s+edit\s+[^\s-]|\s\d+(?=\s|$)|/pull/\d+")  # `gh pr edit 12`, `… edit <branch>`
-_SWITCHES = re.compile(r"\bgit\b[^|;&\n]*\b(?:switch|checkout)\b")
+_PR_NAMED = re.compile(r"\bpr\s+edit\b(?:\s+[^\s-]|.*?(?:\s\d+(?=\s|$)|/pull/\d+))")  # `gh pr edit 12`, `… edit <branch>`
 _TRUNKS = {"main", "master", "develop"}
 _PR_TITLED = re.compile(r"\bgh\s+pr\s+(create|edit)\b")
 _TITLE = re.compile(r"(?:\s--title|\s-t)[=\s]+(\"(?:[^\"\\]|\\.)*\"|'[^']*'|[^\s;&|]+)")
@@ -331,15 +330,16 @@ def bad_title(command: str, project) -> Optional[str]:
 def _heads(cmd: str, cwd: str) -> List[str]:
     """The branches the PR calls in `cmd` are about: `--head`, else the one checked out where they run.
 
-    [] when one cannot be told (a PR named by its number, a branch switched to in the same command,
+    [] when one cannot be told (a PR named by its number or branch, a branch switched to in the same command,
     a trunk): the checks then run."""
     found, here = [], None
-    for call in _PR_CALL.findall(cmd):
-        named = _HEAD.search(call)
+    plain = _INERT.sub(_blank, cmd)  # same length: a quoted text neither ends a call nor names a PR
+    for call in _PR_CALL.finditer(plain):
+        named = _HEAD.search(cmd[call.start():call.end()])
         if named:
             found.append(named.group(1).split(":")[-1])
             continue
-        if _PR_NAMED.search(call) or _SWITCHES.search(cmd):
+        if _PR_NAMED.search(call.group(0)) or _switches(plain):
             return []
         if here is None:
             here = _branch_at(_works_in(cmd, cwd))
@@ -347,6 +347,17 @@ def _heads(cmd: str, cwd: str) -> List[str]:
             return []
         found.append(here)
     return found
+
+
+def _switches(cmd: str) -> bool:
+    """Whether a git call in `cmd` moves to another branch (`checkout -- <file>` does not)."""
+    for call in _GIT_CALL.finditer(cmd):
+        words, at = _args(call.group(1)), 0
+        while at < len(words) and words[at].startswith("-"):
+            at += 2 if words[at] in ("-C", "-c", "--git-dir", "--work-tree") else 1
+        if words[at:at + 1] == ["switch"] or (words[at:at + 1] == ["checkout"] and "--" not in words):
+            return True
+    return False
 
 
 def _branch_at(place: str) -> str:

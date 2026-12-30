@@ -42,8 +42,10 @@ from fwlib.deploy import WriteResult
 from fwlib.state import State
 
 SYNCED_FILE = "synced.json"
+LANDED_FILE = "landed.json"
 INCOMING_DIR = "incoming"
 GIT_SECONDS = 180
+GH_SECONDS = 30
 RULES_DIR = ".claude/rules"
 BRANCH = "ai-context"  # the branch the pages are written on (scripts/connect.py makes it)
 HELD = ("conflict", "blocked")
@@ -328,18 +330,72 @@ class _Pull:
 _CHANGE = re.compile(r":\d+ \d+ [0-9a-f]+ ([0-9a-f]+) [A-Z]\0([^\0]+)\0")
 
 
-def landed(top: Path, commit: str, paths: Sequence[str] = ()) -> bool:
+def merged_prs(top: Path) -> List[Tuple[str, str]]:
+    """(last commit of the PR, the commit it became) of this person's merged PRs, from GitHub.
+
+    An error stops the caller: guessing from the files may undo what somebody put back. A remote that
+    is a path has no PRs."""
+    remote = projects.remote_of(top)
+    if "." not in remote.split("/")[0]:
+        return []
+    command = ["gh", "pr", "list", "--repo", remote, "--state", "merged", "--author", "@me", "--limit", "100",
+               "--json", "headRefOid,mergeCommit"]
+    try:
+        done = subprocess.run(command, capture_output=True, text=True, timeout=GH_SECONDS)
+        if done.returncode:
+            raise ValueError(done.stderr.strip())
+        return [(pr["headRefOid"], (pr.get("mergeCommit") or {}).get("oid") or "") for pr in json.loads(done.stdout)]
+    except (OSError, ValueError, KeyError, subprocess.SubprocessError) as error:
+        raise GitError("GitHub did not say which PRs are merged (%s). If you are logged out, run `gh auth login "
+                       "--hostname %s`, then this again" % (error, remote.split("/")[0]))
+
+
+def _apart(top: Path, commit: str, since: Sequence[str]) -> Optional[Tuple[str, str]]:
+    """`since` (see `landed`) when it still says something: its PR is of this branch, is on main, and
+    the branch has not taken main in after it."""
+    if len(since) != 2 or not all(since):
+        return None
+    head, became = since
+    said = (_try(top, "merge-base", "--is-ancestor", head, "HEAD") is not None
+            and _try(top, "merge-base", "--is-ancestor", became, commit) is not None
+            and _try(top, "merge-base", "--is-ancestor", became, "HEAD") is None)
+    return (head, became) if said else None
+
+
+def last_landed(top: Path, commit: str) -> Tuple[str, ...]:
+    """(our newest commit in it, the commit it became) of the branch's newest merged PR, for `landed`;
+    () when there is none. A PR may end in a commit we never had: a conflict was solved on its branch."""
+    new = [(head, became) for head, became in merged_prs(top) if became
+           and _try(top, "merge-base", "--is-ancestor", became, commit) is not None
+           and _try(top, "merge-base", "--is-ancestor", became, "HEAD") is None]
+    unknown = [head for head, _ in new if _try(top, "cat-file", "-e", head) is None]
+    if unknown:
+        git(top, "fetch", "-q", "--no-tags", "origin", *unknown)
+    found = [(_try(top, "merge-base", "HEAD", head) or "", became) for head, became in new]
+    # what is on main itself is no work of ours: somebody's other PR
+    found = [pr for pr in found if pr[0] and _try(top, "merge-base", "--is-ancestor", pr[0], commit) is None]
+    return min(found, key=lambda pr: int(git(top, "rev-list", "--count", pr[0] + "..HEAD")), default=())
+
+
+def landed(top: Path, commit: str, paths: Sequence[str] = (), since: Sequence[str] = ()) -> bool:
     """Whether every file our commits touched (in `paths`) has been on main as HEAD has it.
+
+    `since` is the newest merged PR of the branch (`last_landed`): what came before it is on main for
+    certain, so only later commits are compared, with what main got after it. The files alone cannot
+    tell a line we put back after our PR from one somebody changed after it.
 
     True after a squash merge, which leaves our commits out of main but not their content, also
     when main went on changing the same files. A file we put back as it was (or took away again)
     counts as landed only if main did not change it or came to the same state."""
-    fork = (_try(top, "merge-base", "HEAD", commit) or "").strip()
+    fork = became = (_try(top, "merge-base", "HEAD", commit) or "").strip()
+    known = _apart(top, commit, since)
+    if known:
+        fork, became = known
     raw = ("--raw", "--no-abbrev", "--no-renames", "-z")
     net = _try(top, "diff", *raw, fork, "HEAD", "--", *paths) if fork else None
     # --ancestry-path: what was on the branch before it last took main in has been settled then
     mine = _try(top, "log", *raw, "--format=", "--no-merges", "--ancestry-path", fork + "..HEAD", "--", *paths)
-    theirs = _try(top, "log", *raw, "--format=", "--first-parent", "-m", fork + ".." + commit, "--", *paths)
+    theirs = _try(top, "log", *raw, "--format=", "--first-parent", "-m", became + ".." + commit, "--", *paths)
     if net is None or mine is None or theirs is None:
         return False
     ours, there = set(_CHANGE.findall(net)), set(_CHANGE.findall(theirs))
@@ -351,38 +407,51 @@ def landed(top: Path, commit: str, paths: Sequence[str] = ()) -> bool:
     return ours <= there
 
 
-def _move_up(top: Path, commit: str) -> None:
+def _move_up(top: Path, commit: str) -> Sequence[str]:
     """Bring the worktree's branch to main when nothing of ours is missing there.
 
     A PR merged by squash leaves the branch apart from main though the files are the same, and
     every later PR would then conflict in the index; that case takes a merge commit whose files are
     main's: merging line by line would bring back a line somebody has undone on main since.
-    When git refuses, the branch stays where it is and the pull goes on."""
+    When git refuses, the branch stays where it is and the pull goes on.
+    Returns the `last_landed` it asked for, () when there was no need to ask."""
     if git(top, "branch", "--show-current").strip() != BRANCH:
-        return  # somebody's own branch
-    if git(top, "status", "--porcelain", "-uno").strip():
-        return
+        return ()  # somebody's own branch
+    touched = bool(git(top, "status", "--porcelain", "-uno").strip())
     if _try(top, "merge-base", "--is-ancestor", "HEAD", commit) is not None:
-        _try(top, "merge", "-q", "--ff-only", commit)  # an untracked file may be in the way
-        return
+        if not touched:
+            _try(top, "merge", "-q", "--ff-only", commit)  # an untracked file may be in the way
+        return ()
     if _try(top, "merge-base", "--is-ancestor", commit, "HEAD") is not None:
-        return
-    if not landed(top, commit):
-        return  # something of ours is still waiting for its PR
+        return ()
+    since = last_landed(top, commit)
+    if touched or not landed(top, commit, since=since):
+        return since  # something of ours is still waiting for its PR
     merged = _try(top, "commit-tree", commit + "^{tree}", "-p", "HEAD", "-p", commit, "-m", "Merge main")
     if merged:  # None when git knows no name to commit under
         _try(top, "merge", "-q", "--ff-only", merged)
+    return since
 
 
-def load_synced(local_dir: Path) -> Dict[str, str]:
+def _load(path: Path) -> dict:
     try:
-        return dict(json.loads((Path(local_dir) / SYNCED_FILE).read_text(encoding="utf-8")))
+        return dict(json.loads(path.read_text(encoding="utf-8")))
     except (OSError, ValueError):
         return {}
 
 
+def load_synced(local_dir: Path) -> Dict[str, str]:
+    return _load(Path(local_dir) / SYNCED_FILE)
+
+
+def load_landed(local_dir: Path) -> Dict[str, List[str]]:
+    """key -> the `last_landed` of the last pull, for who may not ask GitHub (`publish.py` runs on every prompt)."""
+    return _load(Path(local_dir) / LANDED_FILE)
+
+
 def pull(key: str, projects_dir: Path, state: State, dry_run: bool, local_dir: Path) -> List[WriteResult]:
-    """See the module docstring. Fetches first; a failed fetch raises and nothing is written."""
+    """See the module docstring. Fetches first; a failed fetch (or, when the branch and main went apart,
+    a failed question to GitHub) raises and nothing is written."""
     project, local_dir = Path(projects_dir) / key, Path(local_dir)
     if not (project / sync.INDEX_FILE).exists():
         raise ValueError("unknown project key %r (no %s)" % (key, project / sync.INDEX_FILE))
@@ -403,7 +472,10 @@ def pull(key: str, projects_dir: Path, state: State, dry_run: bool, local_dir: P
     base = last or git(top, "merge-base", "HEAD", commit).strip()
     base_tree = _tree(top, base, prefix)
     if not dry_run:
-        _move_up(top, commit)
+        since = list(_move_up(top, commit))
+        known = load_landed(local_dir)
+        if since != known.get(key, []):
+            candidates._write(local_dir / LANDED_FILE, json.dumps(dict(known, **{key: since}), indent=1, sort_keys=True) + "\n")
     # The records hold the path as the index spells it; the files are the same.
     run = _Pull(key, project, sync._deploy_root(project), top, prefix, commit, state, dry_run, local_dir)
     for page in _pages(base_tree, _tree(top, commit, prefix), _worktree(top, root, prefix)):

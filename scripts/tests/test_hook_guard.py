@@ -254,6 +254,15 @@ class OneAppOfManyTest(unittest.TestCase):
             self.assertIsNotNone(self.denied(command, branch), command)
         self.assertIsNone(self.denied("gh pr edit --title 'fix: x'", "xyz-3"))
 
+    def test_words_that_look_like_a_number_or_a_switch_do_not_count(self):
+        create = "gh pr create --base main "
+        for command in (create + "-t 'add 3 things'", create + "-t x -b 'fix 3 things'", create + "-t x --milestone 3",
+                        "git add src/checkout/a.ts && " + create + "-t x", "git checkout -- a.ts && " + create + "-t x"):
+            self.assertIsNone(self.denied(command, "xyz-3"), command)
+        body = create + "-t x -b \"first; line\nsecond & line\" --head "
+        self.assertIsNotNone(self.denied(body + "abc-3", "xyz-3"))
+        self.assertIsNone(self.denied(body + "xyz-3", "abc-3"))
+
     def test_a_branch_without_a_ticket_is_still_refused(self):
         why = self.denied("git switch -c fix-something", "main")
         self.assertIn("사용자에게 묻는다", why)
