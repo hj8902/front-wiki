@@ -30,7 +30,9 @@ A change of comments alone in a script file (`_SCRIPT`) a review has seen passes
 a wrong comment is acceptable when the code is right, and such a review took 10 to 45 minutes).
 Only whole-line `//` comments and `/* */` blocks that stand on their own lines count as comments,
 outside template literals, and never one that holds a directive (`@ts-ignore`, `eslint-disable`
-…): anything else is code, so a doubt asks for a review.
+…): anything else is code, so a doubt asks for a review. A file the reviews never saw, because it
+was unchanged then, passes on the same terms: only its comments differ from the remote, and a
+review saw the rest of the push (2026-12-31).
 `FW_ALLOW_PUSH=1` in the command lets a push through when the user said so in this turn.
 
 Two more checks keep a review from being repeated in full (2026-12-21: one session ran the whole
@@ -94,7 +96,8 @@ _DIRECTIVE = re.compile(rb"@ts-|eslint|biome|prettier-ignore|@vite-ignore|webpac
                         rb"@refresh|__PURE__|sourceMappingURL|<reference|@flow|@generated|@jest-environment|@vitest")
 
 ALLOW_NOTE = ("사용자가 이 턴에 리뷰 없이 푸시하라고(또는 보류를 알고도 푸시하라고) 지시했다면 명령 앞에 "
-              "`FW_ALLOW_PUSH=1`을 붙인다. 스스로 판단해 붙이지 않는다.")
+              "`FW_ALLOW_PUSH=1`을 붙인다. 스스로 판단해 붙이지 않고, 리뷰 없이 푸시하는 것을 선택지로 내놓지도 않는다. "
+              "리뷰를 끝내지 못했으면 무엇이 막았는지와 이어 가는 방법을 알린다.")
 RE_REVIEW = ("앞 리뷰가 이미 있으면 전체를 다시 돌리지 않는다. 재리뷰 범위는 앞 리뷰 뒤에 바뀐 부분 전부이고, 그 밖은 넣지 "
              "않는다. 브리프에 \"재리뷰\"라고 적고 앞 리뷰의 보류 표와 사용자의 답을 그대로 넣는다. "
              "바뀐 부분마다 어느 지적을 고친 것인지, 아니면 무엇이 왜 바뀌었는지 한 줄씩 적는다. ")
@@ -240,6 +243,15 @@ def unpushed(root: str, rev: str) -> Set[str]:
                      "--not", "--remotes=origin"))
 
 
+def comments_only(root: str, rev: str, now: Dict[str, Tuple[Optional[str], Optional[str]]]) -> Set[str]:
+    """The files of `now` whose code is what the remote already has: only their comments changed."""
+    listed = line(root, "rev-list", "--boundary", rev, "--not", "--remotes=origin").split()
+    bases = [commit[1:] for commit in listed if commit.startswith("-")] or [rev]
+    scripts = [name for name, both in now.items() if both[1]]
+    old = [in_commit(root, base, scripts) for base in bases]
+    return {name for name in scripts if all(was[name][1] == now[name][1] for was in old)}
+
+
 def dirty(root: str) -> Set[str]:
     return (names(git(root, "diff", "--no-renames", "--name-only", "-z", "HEAD"))
             | names(git(root, "ls-files", "--others", "--exclude-standard", "-z")))
@@ -288,7 +300,8 @@ def verdict(report: str) -> Optional[str]:
 
 
 _SECTION = r"^##\s*%s[ \t]*[:：]?[ \t]*([^\n]*)\n?(.*?)(?=^##\s|^```|\Z)"
-_NONE = re.compile(r"^(?:[-*]\s*)?(?:없음|해당 없음|0건)[.。]?$")
+# "없음" may be followed by why ("없음. 화면은 …"), but not by a mark that says something is left open.
+_NONE = re.compile(r"^(?:[-*]\s*)?(?:없음|해당 없음|0건)(?:[.。]?$|(?=\s*[.。,:;(—–-])(?!.*(?:못 쟀다|요청 못 함|표시 없음)))")
 _RULE = re.compile(r"^\|?[\s:|-]+\|?$")
 
 
@@ -401,6 +414,9 @@ def recall(brief: str, cwd: str, store: str) -> Optional[str]:
         else:
             seen += 1
             held = held or last["verdict"] != "ok"
+    if seen and unseen:
+        same_code = comments_only(root, "HEAD", {name: now[name] for name in unseen})
+        unseen = [name for name in unseen if name not in same_code]
     if seen <= len(unseen):
         return None  # mostly new work: a full review is due
     if "재리뷰" in brief and all(name in brief for name in unseen) and (not held or "보류" in brief):
@@ -488,6 +504,9 @@ def judge(root: str, common: str, rev: str, there: str, with_commit: bool, name_
             unseen.append(name)
         elif seen["verdict"] != "ok":
             held.append(name)
+    if unseen and len(unseen) < len(files):
+        same_code = comments_only(root, rev, {name: now[name] for name in unseen})
+        unseen = [name for name in unseen if name not in same_code]
     if unseen:
         return R_UNSEEN % listed(unseen)
     return R_HOLD % listed(held) if held else None

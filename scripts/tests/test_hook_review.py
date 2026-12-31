@@ -272,6 +272,21 @@ class CommentTest(Base):
         self.commit()
         self.assertIn("거치지 않은", self.push())
 
+    def test_comment_in_a_file_the_review_never_saw(self):
+        self.write("old.ts", self.CODE)
+        self.commit()
+        self.git("update-ref", "refs/remotes/origin/main", "HEAD")
+        self.write("old.ts", self.CODE.replace("// 메모", "// 다른 메모"))
+        self.commit()
+        self.assertIn("거치지 않은", self.push())  # nothing of this push was reviewed
+        self.git("reset", "-q", "--hard", "HEAD~1")
+        self.write("a.ts", "1\n")
+        self.review()
+        self.commit()
+        self.assertIsNone(self.change("// 메모", "// 다른 메모", "old.ts"))
+        self.assertIn("(바뀐 파일 없음)", hr.recall("워크트리: " + self.repo, "/", self.store))
+        self.assertIn("old.ts", self.change("const b = 1", "const b = 2", "old.ts"))
+
     def test_records_before_this_change_still_count(self):
         self.reviewed()
         with open(self.store, encoding="utf-8") as f:
@@ -408,6 +423,16 @@ class RecallTest(Base):
         self.assertIsNone(self.reason(HOLD + "\n## 화면 미확인\n- 결과 화면 — 표시 없음\n"))
         self.assertIsNone(self.reason(OK + "\n## 화면 미확인\n- 결과 화면 — 로그인 요청함\n- 목록 — 요청 못 함: 사용자 없이 진행 중"))
         self.assertIsNone(self.reason(OK + "\n## 화면 미확인\n- 없음\n"))
+
+    def test_none_may_say_why(self):
+        self.write("a.ts", "1\n")
+        for text in ("- 없음. 스토리북 캡처로 확인했고, \"화면을 보지 못했다\"는 표시는 어디에도 없다.", "- 없음 — 문서만 바뀌었다",
+                     "없음(문서만 바뀜)", "해당 없음: 화면이 없다"):
+            for title in ("화면 미확인", "실측 필요"):
+                self.assertIsNone(self.reason(OK + "\n## %s\n%s\n" % (title, text)), text)
+        for text in ("- 없음. 다만 결과 화면은 표시 없음", "- 없음 화면"):
+            self.assertIsNotNone(self.reason(OK + "\n## 화면 미확인\n%s\n" % text), text)
+        self.assertIsNotNone(self.reason(OK + "\n## 실측 필요\n- 없음. 스크롤 지연은 못 쟀다: 로그인 필요\n"))
 
 
 class OneAppOfMany(Base):
