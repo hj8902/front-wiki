@@ -39,6 +39,7 @@
 - [[design/explicit-non-overlapping-config-conditions]] — 분기 조건이 본질적으로 둘로만 갈리지 않으면 true/false로 표현하지 말고 조건 자체(범위·열거값)로 적는다. (design · -)
 - [[design/extract-hooks-by-cohesion-not-by-kind]] — 훅은 "로직이니까"가 아니라 응집된 단위일 때만 분리한다. (design · -)
 - [[judgment/follow-sibling-app-integration-patterns]] — 에러 리포팅·분석 같은 SDK를 새 앱에 붙일 때는 같은 모노레포의 다른 앱이 어떻게 연동했는지 먼저 확인하고 그 방식에 맞춘다. (judgment · -)
+- [[design/monorepo-keep-changes-inside-app-folder]] — 모노레포에서 한 앱의 작업은 그 앱 폴더 안에서 끝낸다. (design · -)
 - [[judgment/never-hand-edit-generated-api-code]] — 스펙에 아직 없는 값이 필요해도 자동 생성된 API 코드에 손으로 써 넣지 않는다. (judgment · -)
 - [[judgment/no-comments-for-hypothetical-code]] — 아직 존재하지 않는 파라미터나 기능을 가정한 경고 주석, 일어나지 않는 일에 대한 방어 가드를 넣지 않는다. (judgment · -)
 - [[judgment/no-verification-only-branches-in-service-code]] — 확인·테스트만을 위한 분기(URL 파라미터로 실험안 강제 진입 등)를 서비스 코드에 넣어 PR에 올리지 않는다. (judgment · -)
@@ -94,6 +95,7 @@
 ## 보고·소통
 
 - [[judgment/distinguish-confirmed-from-unverified]] — "그럴 수 있다"와 "실제로 그렇다"를 섞지 않는다. (judgment · -)
+- [[judgment/do-not-attribute-own-brief-constraints-to-user]] — 다른 세션에 넘긴 브리프의 제약은 출처를 구분해 말한다. (judgment · -)
 - [[judgment/dont-escalate-settled-questions]] — 설계 의도가 자료에서 읽히거나 플로우에 이미 답이 있으면 "정할 것"으로 올리지 않는다. (judgment · -)
 - [[judgment/dont-explain-obvious-principles]] — 당연한 엔지니어링 원칙을 사용자에게 설명하거나 설득하지 않는다. (judgment · -)
 - [[judgment/dont-say-be-fix-auto-reflects]] — FE 작업 보고에 "BE가 스펙·데이터를 고치면 FE는 코드 변경 없이 자동으로 따라온다" 류의 문장을 쓰지 않는다. (judgment · -)
