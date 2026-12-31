@@ -246,7 +246,10 @@ def unpushed(root: str, rev: str) -> Set[str]:
 def comments_only(root: str, rev: str, now: Dict[str, Tuple[Optional[str], Optional[str]]]) -> Set[str]:
     """The files of `now` whose code is what the remote already has: only their comments changed."""
     listed = line(root, "rev-list", "--boundary", rev, "--not", "--remotes=origin").split()
-    bases = [commit[1:] for commit in listed if commit.startswith("-")] or [rev]
+    bases = [commit[1:] for commit in listed if commit.startswith("-")]
+    if listed and not bases:
+        return set()  # nothing on the remote to compare with
+    bases = bases or [rev]
     scripts = [name for name, both in now.items() if both[1]]
     old = [in_commit(root, base, scripts) for base in bases]
     return {name for name in scripts if all(was[name][1] == now[name][1] for was in old)}
@@ -300,8 +303,10 @@ def verdict(report: str) -> Optional[str]:
 
 
 _SECTION = r"^##\s*%s[ \t]*[:：]?[ \t]*([^\n]*)\n?(.*?)(?=^##\s|^```|\Z)"
-# "없음" may be followed by why ("없음. 화면은 …"), but not by a mark that says something is left open.
-_NONE = re.compile(r"^(?:[-*]\s*)?(?:없음|해당 없음|0건)(?:[.。]?$|(?=\s*[.。,:;(—–-])(?!.*(?:못 쟀다|요청 못 함|표시 없음)))")
+# "없음" may be followed by why ("없음. 화면은 …"), but not by words, outside quotes, that say something is left open.
+_NONE = re.compile(r"^(?:[-*]\s*)?(?:(?:없음|해당 없음|0건)[.。]?$|(?:없음|해당 없음)(?=\s*[.。,:;(—–-]))")
+_LEFT = re.compile(r"(?<!잘)못|다만|(?<![가-힣])단[ ,]|미확인|안 돼|안 됨|표시 없음")
+_QUOTED = re.compile(r"\"[^\"]*\"|「[^」]*」|“[^”]*”")
 _RULE = re.compile(r"^\|?[\s:|-]+\|?$")
 
 
@@ -311,7 +316,8 @@ def items(report: str, title: str) -> List[str]:
     if not found:
         return []
     lines = [found.group(1)] + found.group(2).split("\n")
-    return [l.strip() for l in lines if l.strip() and not _NONE.match(l.strip()) and not _RULE.match(l.strip())]
+    return [l.strip() for l in lines if l.strip() and not _RULE.match(l.strip())
+            and not (_NONE.match(l.strip()) and not _LEFT.search(_QUOTED.sub("", l)))]
 
 
 def unfinished(report: str, result: str) -> Optional[str]:

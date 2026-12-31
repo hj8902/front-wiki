@@ -430,7 +430,8 @@ class RecallTest(Base):
                      "없음(문서만 바뀜)", "해당 없음: 화면이 없다"):
             for title in ("화면 미확인", "실측 필요"):
                 self.assertIsNone(self.reason(OK + "\n## %s\n%s\n" % (title, text)), text)
-        for text in ("- 없음. 다만 결과 화면은 표시 없음", "- 없음 화면"):
+        for text in ("- 없음. 다만 결과 화면은 표시 없음", "- 없음 화면", "- 없음. 다만 결제 화면은 로그인이 없어 보지 못했다",
+                     "- 0건(빈 목록) 화면", "없음 - 결제는 미확인", "- 없음. 단 저장 응답 시간은 재지 못했다"):
             self.assertIsNotNone(self.reason(OK + "\n## 화면 미확인\n%s\n" % text), text)
         self.assertIsNotNone(self.reason(OK + "\n## 실측 필요\n- 없음. 스크롤 지연은 못 쟀다: 로그인 필요\n"))
 
