@@ -182,6 +182,43 @@ def version_at(app: Path) -> str:
         return ""
 
 
+def sources() -> List[str]:
+    """What a copy is made from, as paths of this repository."""
+    return (["wiki", "persona", "scripts/fwlib/release.py"] + ["scripts/" + name for name in SCRIPTS]
+            + ["scripts/fwlib/" + name for name in MODULES] + ["agents/" + name for name in AGENTS]
+            + ["skills/%s/SKILL.md" % name for name in SKILLS])
+
+
+def _out(folder: Path, *args: str) -> Optional[str]:
+    try:
+        done = subprocess.run(["git", "-C", str(folder)] + list(args), capture_output=True, text=True, timeout=10)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return done.stdout.strip() if done.returncode == 0 else None
+
+
+def behind(repo_dir: Path, top: Path, rel: str) -> Optional[str]:
+    """How the copy in the repository at `top` (app folder `rel`) is behind this one; None when it is not.
+
+    The copy looked at is the newest one on any remote branch, so one that waits in a PR or on a
+    release branch is not asked for again. Nothing is fetched. A project with no copy has none to renew."""
+    mark = (copied.PLACE / copied.MARK).as_posix()
+    mark = mark if rel == "." else "%s/%s" % (rel, mark)
+    newest = _out(top, "log", "--remotes=origin", "-1", "--format=%H", "--", mark)
+    text = _out(top, "show", "%s:%s" % (newest, mark)) if newest else None
+    if not text:
+        return None
+    try:
+        made = str(json.loads(text).get("commit") or "")
+    except (ValueError, AttributeError):
+        made = ""
+    changed = _out(repo_dir, "diff", "--name-only", made, "HEAD", "--", *sources()) if made else None
+    if changed is None:
+        return "위키 사본의 버전을 알 수 없음"
+    names = changed.splitlines()
+    return "위키 사본이 뒤처짐(바뀐 파일 %d, %s 뒤)" % (len(names), made[:7]) if names else None
+
+
 def release(repo_dir: Path, app: Path, version: Dict[str, str], apply: bool) -> List[Change]:
     app = Path(app)
     files = dict(relabeled(app), **plan(repo_dir, app, version))

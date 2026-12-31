@@ -9,7 +9,7 @@ from pathlib import Path
 
 import hook_prompt
 import publish as cli
-from fwlib import publish
+from fwlib import copied, publish
 
 
 def git(cwd, *args):
@@ -266,6 +266,63 @@ class PublishTest(unittest.TestCase):
         (skills / "acme-shop-feature" / "SKILL.md").write_text("# 스킬\n", encoding="utf-8")
         self.assertEqual(self._issues(skills)[1], ["작업 스킬 acme-shop-feature이 origin/main에 없음"])
         self.assertEqual(self._issues()[1], [])  # no private copy on this machine: nothing to compare
+
+    # --- the copy of the wiki in a project -------------------------------------------------
+    def _copied(self):
+        """A project whose main holds a copy made from this repository's first commit."""
+        self._init(self.repo)
+        (self.repo / "wiki" / "judgment" / "a.md").write_text("x\n", encoding="utf-8")
+        self._commit(self.repo)
+        top, app = self._project()
+        self._mark(top, app)
+        return top, app
+
+    def _commit(self, top, branch="main"):
+        git(top, "add", "wiki" if top == self.repo else "apps")
+        git(top, "commit", "-q", "-m", "x")
+        git(top, "push", "-q", "origin", "HEAD:refs/heads/" + branch)
+
+    def _mark(self, top, app, branch="main"):
+        made = subprocess.run(["git", "-C", str(self.repo), "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
+        mark = app / copied.PLACE / copied.MARK
+        mark.parent.mkdir(parents=True, exist_ok=True)
+        mark.write_text('{"commit": "%s"}\n' % made, encoding="utf-8")
+        self._commit(top, branch)
+
+    def _new_page(self):
+        (self.repo / "wiki" / "judgment" / "b.md").write_text("x\n", encoding="utf-8")
+        self._commit(self.repo)
+
+    def test_copy_left_behind_is_said_until_a_branch_carries_the_new_one(self):
+        top, app = self._copied()
+        self.assertEqual(self._run("check"), (0, "published\n"))
+        self._new_page()
+        code, out = self._run("check")
+        self.assertEqual(code, 2)
+        self.assertIn("left acme-shop: dirty=0 unpushed=0 | 위키 사본이 뒤처짐(바뀐 파일 1,", out)
+        self.assertIn("위키 사본이 뒤처짐", publish.lines(self.repo)[0])
+        self._mark(top, app, "shop-2")  # waits in a PR
+        self.assertEqual(self._run("check"), (0, "published\n"))
+
+    def test_change_that_no_copy_holds_leaves_it_current(self):
+        self._copied()
+        (self.repo / "README.md").write_text("y\n", encoding="utf-8")
+        git(self.repo, "commit", "-q", "-am", "readme")
+        self.assertEqual(self._run("check"), (0, "published\n"))
+
+    def test_copy_of_an_unknown_version_is_said(self):
+        top, app = self._copied()
+        (app / copied.PLACE / copied.MARK).write_text('{"commit": "%s"}\n' % ("0" * 40), encoding="utf-8")
+        self._commit(top)
+        self.assertIn("위키 사본의 버전을 알 수 없음", self._run("check")[1])
+
+    def test_copy_is_the_owners_business_only(self):
+        self._copied()
+        self._new_page()
+        (self.local / "owner.json").unlink()
+        self.assertEqual(self._run("check"), (0, "published\n"))
+        self.assertEqual(publish.lines(self.repo), [])
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -234,7 +234,7 @@ python3 -I scripts/candidates.py approve <id> --body _local/bodies/<id>.md [--li
 - **집계 대기열을 닫는다.** 남은 섹션이 0개가 되면 `python3 -I scripts/pipeline.py digested`를 돌린다(집계가 끝난 작업을 닫는 표시다. 닫을 것이 없으면 `digested 0`으로 끝난다). 추출을 한 번 더 돌려 판정 안 된 섹션이 있으면 거부하므로, 거부되면 2단계로 돌아가 남은 것을 판정한다. 승인 여부와는 무관하다.
 - 승인된 wiki 페이지 경로(`wiki/<type>/<slug>.md`)를 알린다.
 - **wiki 층 묶음을 승인하면 `approve`가 사용자 전역 배포까지 스스로 한다(2026-11-16).** 출력의 `global-sync:` 줄을 읽는다. `global-sync: applied (N changed)`면 `~/.claude/wiki`와 `~/.claude/CLAUDE.md` 블록까지 반영된 것이다. `global-sync: not applied …`와 exit 2면 승인은 됐지만 전역 복사는 보류된 것이다(대상이 손으로 고쳐졌거나, 지울 파일이 있거나, 줄 한도 초과). 이때는 `/wiki-sync` 절차(2·6단계)로 사용자에게 보인다. `--dry-run`과 projects 층 승인은 전역 복사를 하지 않는다. 끄려면 `--no-global-sync`.
-- **승인을 하나라도 반영했으면 곧바로 `/wiki-publish`를 돌린다(Skill 도구).** 사용자에게 "올릴까요?"라고 묻지 않는다. 승인이 곧 올리라는 지시다. `/wiki-publish`가 front-wiki의 `wiki/`와 각 프로젝트 레포의 배포 폴더를 커밋·푸시하고 PR에 싣는다. 머지는 사용자 몫이다.
+- **승인을 하나라도 반영했으면 곧바로 `/wiki-publish`를 돌린다(Skill 도구).** 사용자에게 "올릴까요?"라고 묻지 않는다. 승인이 곧 올리라는 지시다. `/wiki-publish`가 front-wiki의 `wiki/`와 각 프로젝트 레포의 배포 폴더를 커밋·푸시하고 PR에 싣고, 프로젝트에 든 위키 사본도 새 버전으로 바꾸는 PR을 연다. 머지는 사용자 몫이다.
 
 ## 금지
 

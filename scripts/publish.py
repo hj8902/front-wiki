@@ -36,7 +36,7 @@ def main(argv=None) -> int:
         print("asked %d review bundle(s)" % len(publish.mark_asked(local_dir)))
         return 0
     found = publish.targets(args.repo_dir, args.projects_dir, local_dir=local_dir)
-    left = [t for t in found if t["dirty"] or t["unpushed"]]
+    left = [t for t in found if t["dirty"] or t["unpushed"] or t.get("copy")]
     if args.command == "check":
         for target in left:
             print("left %s: dirty=%d unpushed=%d%s" % (target["name"], target["dirty"], target["unpushed"],

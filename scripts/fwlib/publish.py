@@ -14,7 +14,9 @@ Two facts are computed, neither is stored as a stage:
     unpublished  per target, files changed and commits no remote has, limited to the deployed
                  paths: `wiki/` here; under each project's `deploy_root`
                  `docs/ai-context`, `.claude/rules`, the instruction files and
-                 `.claude/fw-project.json`
+                 `.claude/fw-project.json`. On the owner's machine also a project whose copy of this
+                 repository is older than what is committed here (`release.behind`): approved pages
+                 were pushed here and never reached the projects, and nothing said so (2026-12-31)
 
 What differs per project lives in the head of `projects/<key>/index.md` (that folder is not
 tracked, so no company value enters this repo):
@@ -209,6 +211,11 @@ def targets(repo_dir: Path, projects_dir: Optional[Path] = None,
                 Path(top), rel, skill, str(meta.get("publish_skill") or "").strip(), skills_dir or SKILLS_DIR)
             if wrong:
                 found["issues"].append(wrong)
+            if owner and not copied.app_of(repo_dir):
+                from fwlib import release  # the owner's tool: a project's copy does not hold it
+                found["copy"] = release.behind(repo_dir, Path(top), rel) or ""
+                if found["copy"]:
+                    found["issues"].append(found["copy"])
             both = conflicts(local_dir, index.parent.name)
             if both:
                 found["issues"].append("main도 바꾼 쪽 %d개를 먼저 합쳐 승인한다(%s)" % (len(both), ", ".join(both)))
