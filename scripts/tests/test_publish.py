@@ -6,9 +6,11 @@ import tempfile
 import unittest
 from contextlib import redirect_stdout
 from pathlib import Path
+from unittest import mock
 
 import hook_prompt
 import publish as cli
+import release as release_cli
 from fwlib import copied, publish
 
 
@@ -301,8 +303,55 @@ class PublishTest(unittest.TestCase):
         self.assertEqual(code, 2)
         self.assertIn("left acme-shop: dirty=0 unpushed=0 | 위키 사본이 뒤처짐(바뀐 파일 1,", out)
         self.assertIn("위키 사본이 뒤처짐", publish.lines(self.repo)[0])
-        self._mark(top, app, "shop-2")  # waits in a PR
+        self._mark(top, app, "shop-2")  # waits in a PR, or its PR was closed: only the host knows
+        code, out = self._run("check")
+        self.assertEqual(code, 0)
+        self.assertIn("waiting acme-shop: 새 위키 사본이 기본 브랜치에 아직 없음(shop-2에 있음)\npublished\n", out)
+        self.assertEqual(publish.lines(self.repo), [])
+
+    def test_the_newest_copy_is_the_one_of_the_newest_version(self):
+        top, app = self._copied()
+        old = (app / copied.PLACE / copied.MARK).read_text(encoding="utf-8")
+        self._new_page()
+        self._mark(top, app, "shop-2")
+        (app / copied.PLACE / copied.MARK).write_text(old + "\n", encoding="utf-8")
+        self._commit(top)  # the older version lands on main after the newer one was pushed
+        self.assertEqual(self._run("check")[0], 0)
+        git(top, "rm", "-q", "-r", "apps/shop/.claude")
+        git(top, "commit", "-q", "-m", "gone")
+        git(top, "push", "-q", "origin", "HEAD:refs/heads/gone")
+        self.assertEqual(self._run("check")[0], 0)
+        git(top, "push", "-q", "origin", ":shop-2")
+        self.assertIn("위키 사본이 뒤처짐", self._run("check")[1])
+
+    def test_only_what_is_pushed_here_makes_a_copy_old(self):
+        self._copied()
+        (self.repo / "persona").mkdir()
+        (self.repo / "persona" / "persona.md").write_text("x\n", encoding="utf-8")
+        git(self.repo, "add", "persona")
+        git(self.repo, "commit", "-q", "-m", "x")
         self.assertEqual(self._run("check"), (0, "published\n"))
+        git(self.repo, "push", "-q", "origin", "main")
+        self.assertIn("위키 사본이 뒤처짐", self._run("check")[1])
+
+    def test_release_is_refused_while_a_commit_is_not_on_the_default_branch(self):
+        self._init(self.repo)
+        git(self.repo, "commit", "-q", "--allow-empty", "-m", "x")
+        git(self.repo, "push", "-q", "origin", "HEAD:refs/heads/topic")
+        out = io.StringIO()
+        with mock.patch.object(release_cli, "REPO_DIR", self.repo), redirect_stdout(out):
+            self.assertEqual(release_cli.main([str(self.tmp), "--apply"]), 2)
+        self.assertIn("refused: 원격 기본 브랜치에 없는 커밋이 있다", out.getvalue())
+
+    def test_copy_newer_than_this_checkout_is_not_called_behind(self):
+        top, app = self._copied()
+        self._new_page()
+        self._mark(top, app)
+        git(self.repo, "update-ref", "refs/remotes/origin/main", "HEAD~1")
+        git(self.repo, "reset", "-q", "--hard", "HEAD~1")
+        out = self._run("check")[1]
+        self.assertIn("위키 사본의 버전을 알 수 없음", out)
+        self.assertNotIn("뒤처짐", out)
 
     def test_change_that_no_copy_holds_leaves_it_current(self):
         self._copied()
@@ -315,6 +364,8 @@ class PublishTest(unittest.TestCase):
         (app / copied.PLACE / copied.MARK).write_text('{"commit": "%s"}\n' % ("0" * 40), encoding="utf-8")
         self._commit(top)
         self.assertIn("위키 사본의 버전을 알 수 없음", self._run("check")[1])
+        self._mark(top, app, "shop-2")  # released again, not merged yet
+        self.assertEqual(self._run("check")[0], 0)
 
     def test_copy_is_the_owners_business_only(self):
         self._copied()

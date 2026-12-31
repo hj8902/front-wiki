@@ -15,7 +15,7 @@ Two facts are computed, neither is stored as a stage:
                  paths: `wiki/` here; under each project's `deploy_root`
                  `docs/ai-context`, `.claude/rules`, the instruction files and
                  `.claude/fw-project.json`. On the owner's machine also a project whose copy of this
-                 repository is older than what is committed here (`release.behind`): approved pages
+                 repository is older than what is pushed here (`release.copy_state`): approved pages
                  were pushed here and never reached the projects, and nothing said so (2026-12-31)
 
 What differs per project lives in the head of `projects/<key>/index.md` (that folder is not
@@ -213,7 +213,7 @@ def targets(repo_dir: Path, projects_dir: Optional[Path] = None,
                 found["issues"].append(wrong)
             if owner and not copied.app_of(repo_dir):
                 from fwlib import release  # the owner's tool: a project's copy does not hold it
-                found["copy"] = release.behind(repo_dir, Path(top), rel) or ""
+                found["copy"], found["waiting"] = release.copy_state(repo_dir, Path(top), rel)
                 if found["copy"]:
                     found["issues"].append(found["copy"])
             both = conflicts(local_dir, index.parent.name)

@@ -3,7 +3,7 @@
 
     python3 -I scripts/publish.py status   # review bundles not asked yet + every target's state
     python3 -I scripts/publish.py asked    # record that the review list was shown to the user
-    python3 -I scripts/publish.py check    # exit 2 while anything approved is not pushed
+    python3 -I scripts/publish.py check    # exit 2 while anything approved is not pushed, or a project's copy is behind
 
 `status` is the first step of `/wiki-publish`, `check` its last. `asked` is the last step of
 the review report in `/wiki-digest`. In a project's copy all three belong to `/context-digest`. See `fwlib/publish.py` for why.
@@ -41,6 +41,9 @@ def main(argv=None) -> int:
         for target in left:
             print("left %s: dirty=%d unpushed=%d%s" % (target["name"], target["dirty"], target["unpushed"],
                   "".join(" | " + issue for issue in target["issues"])))
+        for target in found:
+            if target.get("waiting"):
+                print("waiting %s: %s" % (target["name"], target["waiting"]))
         print("published" if not left else "not published: %d target(s)" % len(left))
         return 2 if left else 0
     print("machine=%s" % ("owner" if candidates.is_owner(local_dir) else "project"))
@@ -53,6 +56,8 @@ def main(argv=None) -> int:
             target["remote"] or "-", target["top"], ",".join(target["paths"])))
         for issue in target["issues"]:
             print("  ! %s" % issue)
+        if target.get("waiting"):
+            print("  ~ %s" % target["waiting"])
     return 0
 
 

@@ -26,9 +26,9 @@ import re
 import subprocess
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Dict, List, Optional
+from typing import Dict, List, Optional, Tuple
 
-from fwlib import copied, deploy, docs, frontmatter, summary, sync
+from fwlib import copied, deploy, docs, frontmatter, publish, summary, sync
 
 SCRIPTS = ("ask.py", "plugins.py", "hook_prompt.py", "hook_language.py", "hook_guard.py", "hook_push.py",
            "hook_review.py", "hook_report.py",
@@ -189,34 +189,56 @@ def sources() -> List[str]:
             + ["skills/%s/SKILL.md" % name for name in SKILLS])
 
 
-def _out(folder: Path, *args: str) -> Optional[str]:
+def _copies(top: Path, mark: str) -> Optional[Dict[str, str]]:
+    """{branch on the remote: the commit its copy was made from}, from the refs this checkout holds.
+    None when git could not tell; a branch without a copy is not in it."""
+    listed = publish._git(top, "for-each-ref", "--format=%(refname)", "refs/remotes/origin")
+    if listed is None:
+        return None
+    refs = [ref for ref in listed.split() if ref != "refs/remotes/origin/HEAD"]
+    if not refs:
+        return {}
     try:
-        done = subprocess.run(["git", "-C", str(folder)] + list(args), capture_output=True, text=True, timeout=10)
+        done = subprocess.run(["git", "-C", str(top), "grep", "--full-name", "-F", '"commit"'] + refs + ["--", ":/" + mark],
+                              capture_output=True, text=True, timeout=publish.GIT_TIMEOUT)
     except (OSError, subprocess.SubprocessError):
         return None
-    return done.stdout.strip() if done.returncode == 0 else None
-
-
-def behind(repo_dir: Path, top: Path, rel: str) -> Optional[str]:
-    """How the copy in the repository at `top` (app folder `rel`) is behind this one; None when it is not.
-
-    The copy looked at is the newest one on any remote branch, so one that waits in a PR or on a
-    release branch is not asked for again. Nothing is fetched. A project with no copy has none to renew."""
-    mark = (copied.PLACE / copied.MARK).as_posix()
-    mark = mark if rel == "." else "%s/%s" % (rel, mark)
-    newest = _out(top, "log", "--remotes=origin", "-1", "--format=%H", "--", mark)
-    text = _out(top, "show", "%s:%s" % (newest, mark)) if newest else None
-    if not text:
+    if done.returncode > 1:  # 1: no branch holds a copy
         return None
-    try:
-        made = str(json.loads(text).get("commit") or "")
-    except (ValueError, AttributeError):
-        made = ""
-    changed = _out(repo_dir, "diff", "--name-only", made, "HEAD", "--", *sources()) if made else None
-    if changed is None:
-        return "위키 사본의 버전을 알 수 없음"
-    names = changed.splitlines()
-    return "위키 사본이 뒤처짐(바뀐 파일 %d, %s 뒤)" % (len(names), made[:7]) if names else None
+    found = re.findall(r'^refs/remotes/origin/([^:]+):[^:]+:.*"commit": *"([^"]*)"', done.stdout, re.M)
+    return dict(found)
+
+
+def copy_state(repo_dir: Path, top: Path, rel: str) -> Tuple[str, str]:
+    """(what is wrong with the copy in the repository at `top`, app folder `rel`; where a new one waits).
+
+    Compared with what is pushed here, so a commit that nobody reviewed yet does not ask for a release.
+    A copy that is up to date on some branch but not on the default one is not asked for again: the
+    second value names the branches, because only the host knows whether its PR is still open. Nothing is
+    fetched. A project with no copy has none to renew."""
+    mark = (copied.PLACE / copied.MARK).as_posix()
+    copies = _copies(top, mark if rel == "." else "%s/%s" % (rel, mark))
+    if copies is None:
+        return "위키 사본을 확인하지 못함(git 실패)", ""
+    if not copies:
+        return "", ""
+    base = publish._default_ref(repo_dir) or "HEAD"
+    changed = {}  # {version: files changed since}; None: a version that is not in what is pushed here
+    for made in set(copies.values()):
+        known = publish._git(repo_dir, "merge-base", "--is-ancestor", made, base) is not None
+        names = publish._git(repo_dir, "diff", "--name-only", made, base, "--", *sources()) if known else None
+        changed[made] = None if names is None else len(names.splitlines())
+    main = copies.get(publish._default_ref(top).replace("origin/", "", 1))
+    if main is not None and changed[main] == 0:
+        return "", ""
+    current = sorted(branch for branch, made in copies.items() if changed[made] == 0)
+    if current:
+        return "", "새 위키 사본이 기본 브랜치에 아직 없음(%s에 있음)" % ", ".join(current)
+    known = [made for made in changed if changed[made] is not None]
+    if not known or (main is not None and changed[main] is None):
+        return "위키 사본의 버전을 알 수 없음", ""
+    newest = min(known, key=lambda made: int(publish._git(repo_dir, "rev-list", "--count", made + ".." + base) or 0))
+    return "위키 사본이 뒤처짐(바뀐 파일 %d, %s 뒤)" % (changed[newest], newest[:7]), ""
 
 
 def release(repo_dir: Path, app: Path, version: Dict[str, str], apply: bool) -> List[Change]:

@@ -8,7 +8,8 @@ A folder is the app folder of a work branch's worktree; it must hold
 Only files are written; commits and PRs follow the project's own rules (`/wiki-release`).
 
 `--apply` is refused while a source file has changes that are not committed, so the version in
-the copy names exactly what was copied. Exit 0; 2 when refused or a folder cannot be used.
+the copy names exactly what was copied, and while HEAD is not on the remote's default branch.
+Exit 0; 2 when refused or a folder cannot be used.
 """
 from __future__ import annotations
 
@@ -20,7 +21,7 @@ from pathlib import Path
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from fwlib import projects, release  # noqa: E402
+from fwlib import projects, publish, release  # noqa: E402
 
 REPO_DIR = Path(__file__).resolve().parent.parent
 
@@ -38,6 +39,11 @@ def main(argv=None) -> int:
     dirty = git("status", "--porcelain", "--", *release.SOURCES)
     if dirty:
         print("%s: 커밋하지 않은 변경이 있다\n%s" % ("refused" if args.apply else "note", dirty))
+        if args.apply:
+            return 2
+    pushed = publish._default_ref(REPO_DIR)
+    if not pushed or git("rev-list", "-1", "HEAD", "--not", pushed):
+        print("%s: 원격 기본 브랜치에 없는 커밋이 있다" % ("refused" if args.apply else "note"))
         if args.apply:
             return 2
     commit, date = git("log", "-1", "--format=%H %cs").split()
