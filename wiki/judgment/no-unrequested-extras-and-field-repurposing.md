@@ -16,7 +16,7 @@ evidence:
   root_sessions: 1
   last: 2026-11-05
 created: 2026-11-16
-updated: 2026-11-16
+updated: 2026-12-31
 ---
 # 요청 범위만 하고, 새 값은 새 필드로 제안한다
 
@@ -28,11 +28,11 @@ updated: 2026-11-16
 
 ## 적용
 - 요청 글에 없는 작업(다른 화면·다른 레포·후속 PR)은 결론 한 줄로 끊고, 하려면 물어본 뒤 한다.
-- 저장 API가 아직 없으면 저장이 실패해도 된다. QA는 API가 올라간 뒤 요청한다. 임시 우회(다른 필드에 싣기)를 넣지 않는다.
 - 새 필드 모양을 제안할 때는 요청자가 준 필드 이름을 그대로 쓰고, "필드 없음"과 `false`를 구분할 수 있게 한다.
 - 실험 플래그에 아직 없는 안을 확인하려고 서비스 코드에 확인용 분기를 넣지 않는다. 확인은 플래그 쪽에서 한다.
 
 ## 관련
+- [[block-unconnected-parts-in-code]]
 - [[commit-only-on-instruction]]
 - [[ask-undefined-spec-fields-propose-unified-shape]]
 - [[ops-side-items-are-not-fe-concern]]

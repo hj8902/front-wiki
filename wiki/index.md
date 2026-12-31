@@ -31,6 +31,7 @@
 
 ## 코드 설계·구현
 
+- [[judgment/block-unconnected-parts-in-code]] — 아직 연결하지 못한 것이 있으면, 사용자에게 된 것처럼 보이지 않게 코드로 막는다. (judgment · -)
 - [[judgment/check-placeholders-before-adding-identifier]] — 상수·함수·타입을 새로 추가하기 전에 같은 도메인의 placeholder·TODO를 찾는다. (judgment · -)
 - [[judgment/comments-standalone-explain-why]] — 주석은 그 파일만 읽는 사람이 이해할 수 있게 내용을 먼저 쓰고 참조(티켓·문서)는 뒤에 붙인다. (judgment · -)
 - [[design/cross-cutting-concern-single-layer]] — 타이밍, 에러 처리, 로깅 같은 횡단 관심사는 하나의 계층에만 책임을 준다. (design · -)
