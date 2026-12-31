@@ -29,7 +29,7 @@ description: 사용자가 /wiki-release를 입력하거나 "프로젝트에 위�
 
 ## 절차
 
-1. **올릴 버전을 정한다.** front-wiki의 변경이 커밋·푸시돼 있어야 한다. 커밋하지 않은 변경이나 원격 기본 브랜치에 없는 커밋이 있으면 `--apply`가 거절한다. **티켓과 워크트리를 만들기 전에** `git fetch origin`을 하고 `git status --short -- wiki persona scripts agents skills`가 비었는지, `HEAD`가 `origin/main`과 같은지 본다. 아니면 티켓을 만들지 않고 멈춰 무엇이 남았는지 보고한다. 원본의 `scripts`·`agents`·`skills`·`persona` 변경은 **푸시하기 전에 `code-reviewer`를 거친다.** 프로젝트에서는 다시 리뷰하지 않는다.
+1. **올릴 버전을 정한다.** front-wiki의 변경이 커밋·푸시돼 있어야 한다. 커밋하지 않은 변경이나 원격 기본 브랜치에 없는 커밋이 있으면 `--apply`가 거절한다. **티켓과 워크트리를 만들기 전에** `git fetch origin`을 하고 `git status --short -- wiki persona scripts agents skills`가 비었는지, `HEAD`가 `origin/main`과 같은지 본다. 아니면 티켓을 만들지 않고 멈춰 무엇이 남았는지 보고한다. 원본의 `scripts`·`agents`·`skills`·`persona` 변경은 **푸시하기 전에 `code-reviewer`를 거친다**(브리프에 `워크트리: <이 저장소의 절대 경로>`를 적는다. 리뷰하지 않으면 푸시 훅이 막는다. 승인된 쪽인 `wiki/`만 예외다). 프로젝트에서는 다시 리뷰하지 않는다.
 2. **워크트리를 만든다.** 문서용 워크트리(`ai-context`)와 사람이 쓰는 체크아웃에는 쓰지 않는다.
    - 사본을 바꾸는 PR이 이미 열려 있으면(이 스킬이 사본을 올리려고 만든 티켓 브랜치의 PR이 `OPEN`) 새로 열지 않는다. 그 브랜치에 커밋을 더해 푸시한다. 릴리즈 브랜치에는 `main`으로 가는 PR이 열려 있어도 직접 푸시하지 않는다.
    - 없으면 그 레포의 작업 스킬(`fw-project.json`의 `work_skill`) 절차대로 티켓과 워크트리를 만든다. AI 작업 설정을 고치는 티켓이 아직 진행 중이면 그것을 이어 쓴다. 제목은 묻지 않고 정해 보고에 적는다. 계획 확인도 받지 않는다.

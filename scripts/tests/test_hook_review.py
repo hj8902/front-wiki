@@ -600,6 +600,101 @@ class ReleasedCopy(Base):
         self.assertIn("code-reviewer", self.push())
 
 
+class OwnRepository(Base):
+    """The wiki repository itself: a push here reaches the projects without another review."""
+
+    def setUp(self):
+        super().setUp()
+        self.wiki = self.make_repo("wiki", "https://github.example.com/acme/wiki.git")
+        old = hr.ROOT
+        self.addCleanup(setattr, hr, "ROOT", old)
+        hr.ROOT = self.wiki
+
+    def changed(self, name, text="1\n"):
+        self.write(name, text, at=self.wiki)
+        self.commit(at=self.wiki)
+
+    def test_unreviewed_is_refused_then_reviewed_passes(self):
+        for name in ("scripts/a.py", "persona/persona.md", "skills/x/SKILL.md", "README.md"):
+            self.changed(name)
+            self.assertIn(name, self.push(cwd=self.wiki))
+        self.review(brief="워크트리: %s" % self.wiki)
+        self.assertIsNone(self.push(cwd=self.wiki))
+        self.changed("scripts/a.py", "2\n")
+        self.assertIn("scripts/a.py", self.push(cwd=self.wiki))
+
+    def test_a_hold_is_refused(self):
+        self.changed("scripts/a.py")
+        self.review(HOLD, brief="워크트리: %s" % self.wiki)
+        self.assertIn("푸시 보류", self.push(cwd=self.wiki))
+
+    def test_approved_pages_alone_pass(self):
+        self.changed("wiki/judgment/x.md")
+        self.assertIsNone(self.push(cwd=self.wiki))
+        self.changed("scripts/a.py")
+        why = self.push(cwd=self.wiki)
+        self.assertIn("scripts/a.py", why)
+        self.assertNotIn("wiki/judgment", why)
+
+    def test_a_worktree_of_it_is_guarded_too(self):
+        tree = os.path.join(self.tmp, "tree")
+        self.git("worktree", "add", "-q", "-b", "abc-2", tree, at=self.wiki)
+        self.write("scripts/a.py", "1\n", at=tree)
+        self.commit(at=tree)
+        self.assertIn("scripts/a.py", self.push(cwd=tree))
+
+    def test_a_review_of_something_else_is_not_taken_for_its_own(self):
+        self.changed("scripts/a.py")
+        other = self.make_repo("other", "https://github.example.com/acme/other.git")
+        self.review(brief="워크트리: %s\n절차: %s" % (other, self.wiki), cwd=self.wiki)
+        self.assertIn("scripts/a.py", self.push(cwd=self.wiki))
+
+    def test_its_path_beside_another_worktree_is_not_taken_for_its_own(self):
+        self.changed("scripts/a.py")
+        other = self.make_repo("other", "https://github.example.com/acme/other.git")
+        for brief in ("워크트리: %s (절차: %s)" % (other, self.wiki),
+                      "워크트리: %s\n레포 루트: %s" % (other, self.wiki)):
+            self.review(brief=brief)
+            self.assertIn("scripts/a.py", self.push(cwd=self.wiki))
+
+    def test_a_projects_review_that_mentions_it_stays_the_projects(self):
+        self.changed("scripts/a.py")
+        self.write("a.ts", "1\n")
+        self.commit()
+        self.review(brief="워크트리 규칙은 %s 참고\n작업 폴더: %s" % (self.wiki, self.repo))
+        self.assertIsNone(self.push())
+        self.assertIn("scripts/a.py", self.push(cwd=self.wiki))
+
+    def test_its_own_review_that_mentions_a_project_stays_its_own(self):
+        self.changed("scripts/a.py")
+        self.write("a.ts", "1\n")
+        self.commit()
+        self.review(brief="원본 워크트리는 %s 참고\n워크트리: %s" % (self.repo, self.wiki))
+        self.assertIsNone(self.push(cwd=self.wiki))
+        self.assertIn("a.ts", self.push())
+
+    def test_the_ways_a_brief_names_it(self):
+        for at, form in enumerate(("- **워크트리**: `%s`", "레포 루트(워크트리 경로): %s (브랜치 main)", "워크트리 절대 경로: %s")):
+            self.changed("scripts/a.py", "%d\n" % at)
+            self.review(brief=form % self.wiki)
+            self.assertIsNone(self.push(cwd=self.wiki), form)
+
+    def test_python_indentation_is_code(self):
+        self.changed("scripts/a.py", "if a:\n    x()\n    y()\n")
+        self.review(brief="워크트리: %s" % self.wiki)
+        self.changed("scripts/a.py", "if a:\n    x()\ny()\n")
+        self.assertIn("scripts/a.py", self.push(cwd=self.wiki))
+        self.changed("scripts/a.py", "if a:\n    x( )\n\n    y()\n")
+        self.assertIsNone(self.push(cwd=self.wiki))
+
+    def test_a_projects_copy_does_not_guard_the_project_by_itself(self):
+        app = os.path.join(self.wiki, "apps", "shop")
+        self.write("apps/shop/.claude/docs/fw/COPY.json", "{}\n", at=self.wiki)
+        self.changed("apps/shop/a.ts")
+        hr.ROOT = os.path.join(app, ".claude", "docs", "fw")
+        self.assertIsNone(self.push(cwd=self.wiki))
+
+
 class SwitchedOff(Base):
     def test_the_file_on_main_keeps_the_review_on(self):
         hr.PROJECTS_DIR = os.path.join(self.tmp, "none")

@@ -11,7 +11,8 @@ Whether a push is reviewed is told by file content, never by what the session sa
    remote is fingerprinted: files of unpushed commits plus uncommitted and untracked files, as
    they are in the worktree at that moment, the reviewer's own fixes included. One line per
    review goes to `reviews.jsonl` in `_local/` (in a project's copy: `.git/fw/`). The worktree is the path on the brief's
-   "워크트리"/"레포 루트" line, else another path in the brief, else the session's directory.
+   "워크트리"/"레포 루트" line, else another path in the brief, else the session's directory; this repository only when
+   the first such line with a colon names it (`place_of`).
 2. On `git push` from a Claude session, every file changed by commits that no `origin` branch
    has must match the fingerprint of the newest review that saw that same content. A merge
    commit counts only where it differs from all its parents (conflict resolution).
@@ -22,10 +23,14 @@ merge, rebase, pull and the like (`_REWRITES`) and push in one command (the resu
 this hook cannot work out. `git commit … && git push` is judged by the worktree's content.
 
 Guarded: a repository with a project whose `.claude/fw-project.json` sets `review_before_push`
-(`fwlib/projects.py`); this file names no repository. In a repository with several apps, only that
+(`fwlib/projects.py`), and the wiki repository itself (this checkout and its worktrees, never by a
+project's copy of this hook), as what is pushed there reaches every project without another review
+(2026-12-31). Its `wiki/` is let through: pages are approved one by one before they are written, which
+this hook does not check. This file names no repository. In a repository with several apps, only that
 project's work: a branch of its `work_branch` form, or files in its folder. Let through: every other
 repository; another app's work; commits already on the remote; the wiki repository's deployed pages and persona (still asked about on a branch that is no ticket's), not the scripts copied with them (`_PAGES`); dry runs, deletions, tags.
-Whitespace is ignored, so a formatter in the commit hook does not ask for another review.
+Whitespace is ignored, so a formatter in the commit hook does not ask for another review; in Python
+files the indentation counts, as it is code there.
 A change of comments alone in a script file (`_SCRIPT`) a review has seen passes too (2026-12-21:
 a wrong comment is acceptable when the code is right, and such a review took 10 to 45 minutes).
 Only whole-line `//` comments and `/* */` blocks that stand on their own lines count as comments,
@@ -34,9 +39,8 @@ outside template literals, and never one that holds a directive (`@ts-ignore`, `
 was unchanged then, passes on the same terms: only its comments differ from the remote, and a
 review saw the rest of the push (2026-12-31).
 A push of nothing but the wiki's copy in a project (`fwlib/release.py`) passes when every file is byte for
-byte what the pushed version of this repository puts there: it is reviewed here before it is pushed (the
-`wiki-release` skill says so; no code checks it), and reviewing the same files again in each project took
-longer than making them (2026-12-31). One other file, one changed byte, an unpushed version here
+byte what the pushed version of this repository puts there: this hook asks for its review here
+before the push, and reviewing the same files again in each project took longer than making them (2026-12-31). One other file, one changed byte, an unpushed version here
 or a commit in the same command (a commit hook may still change the files), and the push is judged like any other. Files of `_PAGES` are not compared, as they are never judged; a review
 that ended in "푸시 보류" on this content still holds it.
 `FW_ALLOW_PUSH=1` in the command lets a push through when the user said so in this turn.
@@ -88,10 +92,13 @@ _NO_PUSH = {"--dry-run", "-n", "--delete", "-d", "--tags", "--prune"}
 _REWRITES = {"merge", "rebase", "pull", "cherry-pick", "revert", "am", "apply", "reset"}
 _PLACE = re.compile(r"워크트리|레포 루트")
 _PATH = re.compile(r"(?:~|/)[^\s`'\"<>()*,]*")
+# The path a "워크트리: <path>" or "레포 루트(워크트리 경로): <path>" line gives, not one its words mention.
+_GIVEN = re.compile(r"(?:워크트리|레포 루트)(?: 절대)?(?: 경로)?[`*_ ]*(?:\([^()\n]*\))?[`*_ ]*:[ \t`*_\"'<(]*(%s)" % _PATH.pattern)
 _SAME = re.compile(r"같은 사본[*_`]*\s*:")
 _HOLD = re.compile(r"푸시\s*보류")
 _GO = re.compile(r"푸시\s*(?:가능|할 수 있|해도 (?:된|됩|좋|괜찮))")
 _SPACE = re.compile(rb"\s+")
+_INDENT = re.compile(rb"[ \t]*")
 _FULL = re.compile(r"전체 리뷰\s*:\s*사용자 지시")
 _NOTHING = "검토할 변경 없음"
 _REPORT = 300
@@ -157,8 +164,28 @@ class Scope(NamedTuple):
     branch_name: str
 
 
+def shared(directory: str) -> str:
+    """The .git directory that the worktrees of a repository share, "" outside of one."""
+    common = line(directory, "rev-parse", "--git-common-dir")
+    return os.path.realpath(os.path.join(directory, common)) if common else ""
+
+
+def own(root: str) -> bool:
+    """Whether `root` is a checkout of the repository this hook belongs to, not of a project holding its copy."""
+    return not copied.app_of(ROOT) and shared(ROOT) == shared(root) != ""
+
+
+def judged(root: str, files: Iterable[str]) -> List[str]:
+    """The files of a push a review must have seen: approved and deployed pages are not among them."""
+    ours = own(root)
+    return sorted(f for f in files if not _PAGES.search("/" + f) and not (ours and f.startswith("wiki/")))
+
+
 def scopes(root: str) -> List[Scope]:
-    """The projects of the repository checked out at `root` that ask for a review before a push."""
+    """What asks for a review before a push in the repository checked out at `root`: its projects, or all of
+    it when it is this repository."""
+    if own(root):
+        return [Scope("", "", "")]
     found = [Scope(p.prefix, p.work_branch, p.branch_name)
              for p in projects.for_folder(root, PROJECTS_DIR) if p.review_before_push]
     # What is being pushed may have switched it off: the file on the remote's main counts too.
@@ -203,14 +230,21 @@ def target(directory: str) -> Optional[Tuple[str, str]]:
     if not os.path.isdir(directory):
         return None
     root = line(directory, "rev-parse", "--show-toplevel")
-    common = line(directory, "rev-parse", "--git-common-dir")
-    if not root or not common or not scopes(root):
+    if not root or not scopes(root):
         return None
-    return root, os.path.realpath(os.path.join(directory, common))
+    return root, shared(directory)
 
 
-def digest(content: Optional[bytes]) -> Optional[str]:
-    return None if content is None else hashlib.sha256(_SPACE.sub(b"", content)).hexdigest()[:32]
+def digest(content: Optional[bytes], indented: bool = False) -> Optional[str]:
+    """Fingerprint without whitespace; with `indented`, line breaks and the space that starts a line count."""
+    if content is None:
+        return None
+    if indented:
+        rows = [row for row in content.splitlines() if row.strip()]
+        text = b"\n".join(_INDENT.match(row).group(0) + _SPACE.sub(b"", row) for row in rows)
+    else:
+        text = _SPACE.sub(b"", content)
+    return hashlib.sha256(text).hexdigest()[:32]
 
 
 def bare(content: bytes) -> bytes:
@@ -233,7 +267,7 @@ def bare(content: bytes) -> bytes:
 
 def prints(name: str, content: Optional[bytes]) -> Tuple[Optional[str], Optional[str]]:
     """(fingerprint, fingerprint without comments); the second is None where comments are not told apart."""
-    return digest(content), digest(bare(content)) if content is not None and _SCRIPT.search(name) else None
+    return digest(content, name.endswith(".py")), digest(bare(content)) if content is not None and _SCRIPT.search(name) else None
 
 
 def same(review: dict, name: str, now: Tuple[Optional[str], Optional[str]]) -> bool:
@@ -378,8 +412,13 @@ def brief_of(event: dict) -> str:
 
 
 def place_of(brief: str, cwd: str) -> Optional[Tuple[str, str]]:
-    """The guarded worktree a brief means, None when it means none."""
-    return next((where for where in map(target, places(brief, cwd)) if where), None)
+    """The guarded worktree a brief means, None when it means none. This repository only when it is
+    the worktree the brief gives (`_GIVEN`): briefs for other work point at its pages, and sessions sit in it."""
+    given = _GIVEN.search(brief)
+    where = target(os.path.expanduser(given.group(1))) if given else None
+    if where and own(where[0]):
+        return where
+    return next((where for where in map(target, places(brief, cwd)) if where and not own(where[0])), None)
 
 
 def record(event: dict, report: str, store: str) -> Optional[str]:
@@ -416,7 +455,7 @@ def recall(brief: str, cwd: str, store: str) -> Optional[str]:
     changed = unpushed(root, "HEAD") | dirty(root)
     if not covered(root, [line(root, "branch", "--show-current")], changed):
         return None  # another app's work
-    files = sorted(f for f in changed if not _PAGES.search("/" + f))
+    files = judged(root, changed)
     now, past = in_worktree(root, files), reviews(store, common)
     seen, unseen, held = 0, [], False
     for name in files:
@@ -527,7 +566,7 @@ def judge(root: str, common: str, rev: str, there: str, with_commit: bool, name_
     why = None if name_ok else misnamed(root, there or here, files)
     if why:
         return why
-    files = sorted(f for f in files if not _PAGES.search("/" + f))
+    files = judged(root, files)
     if not files:
         return None
     now = in_worktree(root, files) if current else in_commit(root, rev, files)
