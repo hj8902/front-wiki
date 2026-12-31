@@ -4,11 +4,14 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from pathlib import Path
+from unittest import mock
 
 SCRIPTS = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, SCRIPTS)
 
 import hook_review as hr  # noqa: E402
+from fwlib import release  # noqa: E402
 
 URL = "https://github.example.com/acme/acme_front.git"
 OK = "결론: 수정 뒤 푸시 가능(내가 고침). 사람이 정할 것 0건.\n상태: …"
@@ -487,6 +490,114 @@ class OneAppOfMany(Base):
         self.git("update-ref", "refs/remotes/origin/main", "HEAD")
         self.on("fix-something", "apps/desk/a.ts")
         self.assertIn("apps/desk/a.ts", self.push())
+
+
+class ReleasedCopy(Base):
+    """The wiki's copy in a project, released from the checkout this hook runs in."""
+
+    def setUp(self):
+        super().setUp()
+        hr.PROJECTS_DIR = os.path.join(self.tmp, "none")
+        self.write("apps/shop/.claude/fw-project.json", '{"key": "acme-shop", "review_before_push": true}')
+        self.commit()
+        self.git("update-ref", "refs/remotes/origin/main", "HEAD")
+        self.wiki = self.make_repo("wiki", "https://github.example.com/acme/wiki.git")
+        for rel in release.sources():
+            source = os.path.join(os.path.dirname(SCRIPTS), rel)
+            if os.path.isfile(source):
+                with open(source, encoding="utf-8") as f:
+                    self.write(rel, f.read(), at=self.wiki)
+        self.write("wiki/index.md", "# 목차\n", at=self.wiki)
+        self.write("persona/persona.md", "# 절차\n", at=self.wiki)
+        self.publish_wiki()
+        old = hr.ROOT
+        self.addCleanup(setattr, hr, "ROOT", old)
+        hr.ROOT = self.wiki
+        self.app = os.path.join(self.repo, "apps", "shop")
+        self.git("checkout", "-q", "-B", "abc-5", "refs/remotes/origin/main")
+        release.release(Path(self.wiki), Path(self.app), {"commit": "x"}, True)
+        self.git("checkout", "-q", "--", ".")
+        os.remove(os.path.join(self.app, ".claude", "settings.json"))
+        self.commit()
+
+    def publish_wiki(self):
+        self.commit(at=self.wiki)
+        self.git("update-ref", "refs/remotes/origin/main", "HEAD", at=self.wiki)
+
+    def test_the_copy_alone_passes(self):
+        self.assertIsNone(self.push())
+        self.assertIsNone(self.push("git push -u origin abc-5"))
+
+    def test_a_file_gone_from_the_original_passes(self):
+        self.write("apps/shop/.claude/docs/fw/scripts/old.py", "1\n")
+        self.commit()
+        self.assertIn("code-reviewer", self.push())
+        self.git("update-ref", "refs/remotes/origin/main", "HEAD")
+        os.remove(os.path.join(self.app, ".claude/docs/fw/scripts/old.py"))
+        self.commit()
+        self.assertIsNone(self.push())
+
+    def test_one_other_file_and_the_push_is_reviewed(self):
+        self.write("apps/shop/a.ts", "1\n")
+        self.commit()
+        self.assertIn("code-reviewer", self.push())
+
+    def test_settings_are_the_projects_too(self):
+        self.write("apps/shop/.claude/settings.json", release.merged_settings('{"env": {"A": "1"}}'))
+        self.commit()
+        self.assertIn("code-reviewer", self.push())
+
+    def test_an_edited_copy_is_reviewed_even_for_a_blank(self):
+        path = "apps/shop/.claude/docs/fw/scripts/ask.py"
+        with open(os.path.join(self.repo, path), encoding="utf-8") as f:
+            text = f.read()
+        self.write(path, text + "\n")
+        self.assertIn("ask.py", self.push("git commit -am x && git push"))
+        self.commit()
+        self.assertIn("ask.py", self.push())
+
+    def test_an_original_that_is_not_pushed_lets_nothing_through(self):
+        with open(os.path.join(self.wiki, "scripts", "ask.py"), "a", encoding="utf-8") as f:
+            f.write("# x\n")
+        self.assertIn("code-reviewer", self.push())
+        self.commit(at=self.wiki)
+        self.assertIn("code-reviewer", self.push())
+
+    def test_a_settings_file_that_does_not_parse_lets_nothing_through(self):
+        self.write("apps/shop/.claude/settings.json", '{"env": {},}')
+        self.commit()
+        self.assertIn("code-reviewer", self.push())
+        self.git("update-ref", "refs/remotes/origin/main", "HEAD")
+        self.write("apps/shop/a.ts", "1\n")
+        self.commit()
+        self.assertIn("a.ts", self.push())
+        self.git("reset", "-q", "--hard", "HEAD~1")
+        os.remove(os.path.join(self.app, ".claude/docs/fw/README.md"))
+        self.commit()
+        self.assertIn("README.md", self.push())
+
+    def test_a_review_that_held_the_copy_still_holds_it(self):
+        self.review("결론: 푸시 보류(사람 확인 필요 1건). 사람이 정할 것 1건.\n상태: …")
+        self.assertIn("푸시 보류", self.push())
+
+    def test_a_commit_in_the_same_command_cannot_be_compared(self):
+        self.write("apps/shop/.claude/docs/fw/scripts/extra.py", "1\n")
+        self.commit()
+        os.remove(os.path.join(self.app, ".claude/docs/fw/scripts/extra.py"))
+        self.assertIn("code-reviewer", self.push("git commit -m y && git push"))
+
+    def test_an_original_that_does_not_load_lets_nothing_through(self):
+        self.write("apps/shop/a.ts", "1\n")
+        self.commit()
+        with mock.patch.dict(sys.modules, {"fwlib.release": None}), mock.patch.object(sys.modules["fwlib"], "release"):
+            del sys.modules["fwlib"].release
+            self.assertIn("code-reviewer", self.push())
+
+    def test_a_nested_repository_is_not_a_deletion(self):
+        self.git("update-index", "--add", "--cacheinfo",
+                 "160000,%s,apps/shop/.claude/docs/fw/scripts/sub" % self.git("rev-parse", "HEAD").strip())
+        self.git("commit", "-q", "-m", "x")
+        self.assertIn("code-reviewer", self.push())
 
 
 class SwitchedOff(Base):

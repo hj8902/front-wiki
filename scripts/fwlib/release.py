@@ -241,6 +241,31 @@ def copy_state(repo_dir: Path, top: Path, rel: str) -> Tuple[str, str]:
     return "위키 사본이 뒤처짐(바뀐 파일 %d, %s 뒤)" % (changed[newest], newest[:7]), ""
 
 
+def pushed(repo_dir: Path) -> bool:
+    """Whether the files here are a version the remote's default branch has: nothing uncommitted, nothing ahead."""
+    base = publish._default_ref(repo_dir)
+    return bool(base) and publish._git(repo_dir, "status", "--porcelain", "--", *SOURCES) == "" \
+        and publish._git(repo_dir, "rev-list", "-1", "HEAD", "--not", base) == ""
+
+
+def holds(rel: str) -> bool:
+    """Whether `rel` (below the app folder) is a place that belongs to the copy alone; the settings file is not."""
+    return (rel.startswith(copied.PLACE.as_posix() + "/") or rel in [".claude/agents/" + name for name in AGENTS]
+            or rel in [".claude/skills/%s/SKILL.md" % name for name in SKILLS])
+
+
+def untouched(repo_dir: Path, app: Path, files: Dict[str, Optional[bytes]]) -> bool:
+    """Whether every one of `files` ({path below the app folder: content, None when deleted}) is exactly what
+    a release of the pushed version puts there. The settings file is not: the project's own lines are in it."""
+    if not files or not pushed(repo_dir):
+        return False
+    ours = plan(repo_dir, app, {})
+    del ours[SETTINGS.as_posix()], ours[(copied.PLACE / copied.MARK).as_posix()]
+    inside = copied.PLACE.as_posix() + "/"
+    return all(ours[rel].encode("utf-8") == content if rel in ours else rel.startswith(inside) and content is None
+               for rel, content in files.items())
+
+
 def release(repo_dir: Path, app: Path, version: Dict[str, str], apply: bool) -> List[Change]:
     app = Path(app)
     files = dict(relabeled(app), **plan(repo_dir, app, version))

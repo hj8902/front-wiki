@@ -33,6 +33,12 @@ outside template literals, and never one that holds a directive (`@ts-ignore`, `
 …): anything else is code, so a doubt asks for a review. A file the reviews never saw, because it
 was unchanged then, passes on the same terms: only its comments differ from the remote, and a
 review saw the rest of the push (2026-12-31).
+A push of nothing but the wiki's copy in a project (`fwlib/release.py`) passes when every file is byte for
+byte what the pushed version of this repository puts there: it is reviewed here before it is pushed (the
+`wiki-release` skill says so; no code checks it), and reviewing the same files again in each project took
+longer than making them (2026-12-31). One other file, one changed byte, an unpushed version here
+or a commit in the same command (a commit hook may still change the files), and the push is judged like any other. Files of `_PAGES` are not compared, as they are never judged; a review
+that ended in "푸시 보류" on this content still holds it.
 `FW_ALLOW_PUSH=1` in the command lets a push through when the user said so in this turn.
 
 Two more checks keep a review from being repeated in full (2026-12-21: one session ran the whole
@@ -488,6 +494,29 @@ def listed(files: List[str]) -> str:
     return ", ".join(files[:8]) + (" 외 %d개" % (len(files) - 8) if len(files) > 8 else "")
 
 
+def released(root: str, rev: str, files: List[str]) -> bool:
+    """Whether `files` of the commit `rev` are only the wiki's copy, as released from here."""
+    if copied.app_of(ROOT):
+        return False  # a project's copy cannot tell: the original is not on this machine
+    prefix = next((s.prefix for s in scopes(root) if all(f.startswith(s.prefix) for f in files)), None)
+    if prefix is None:
+        return False
+    try:
+        from pathlib import Path
+        from fwlib import release
+        if not all(release.holds(name[len(prefix):]) for name in files):
+            return False  # told by the names alone, so other work does not wait for the comparison
+        now = {}
+        for name in files:
+            content = git(root, "cat-file", "blob", "%s:%s" % (rev, name))
+            if content is None and git(root, "ls-tree", rev, "--", name) != b"":
+                return False  # there, but no file: a nested repository
+            now[name[len(prefix):]] = content
+        return release.untouched(Path(ROOT), Path(root) / prefix, now)
+    except Exception:  # noqa: BLE001 - this repository in the middle of an edit, a settings file that does not parse:
+        return False  # an error that reached `main` would let the push through
+
+
 def judge(root: str, common: str, rev: str, there: str, with_commit: bool, name_ok: bool, store: str) -> Optional[str]:
     """`rev` goes to the branch `there` ("": the branch of the same name)."""
     current = with_commit and line(root, "rev-parse", rev) == line(root, "rev-parse", "HEAD")
@@ -513,7 +542,7 @@ def judge(root: str, common: str, rev: str, there: str, with_commit: bool, name_
     if unseen and len(unseen) < len(files):
         same_code = comments_only(root, rev, {name: now[name] for name in unseen})
         unseen = [name for name in unseen if name not in same_code]
-    if unseen:
+    if unseen and (current or not released(root, rev, files)):
         return R_UNSEEN % listed(unseen)
     return R_HOLD % listed(held) if held else None
 
